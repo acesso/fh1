@@ -72,6 +72,8 @@ static int s_show_i, s_show_step, s_show_k;
 static uint32_t s_show_t;
 static bool s_cam_fixed;                        // the PC host holds the camera still
 static int s_boss_in = -1;                      // a boss arriving (its unit), and how far along
+static bool s_grow_win;                          // won the last realm's first fase: the cheering, then the scene
+static int s_test_hit;                           // the tests' "último golpe": setting the battle up (0: not)
 static int32_t s_wave_t = -1;                   // the second wave coming: ms into it (-1: not now)
 static uint32_t s_boss_t;
 static int s_quake;                             // a spell's rocks shake the screen as they land (strength)
@@ -264,6 +266,9 @@ bool battle_enter(void)
     for (int i = 0; i < s_nfires; i++) s_fire_light[i] = fx_light(0, 0, 40, 0xfc40, 120, true);   // placed each frame
     s_sel = -1;
     s_leave = s_ended = false;
+    s_grow_win = false;
+    s_test_hit = g_test_lasthit ? 1 : 0;
+    g_test_lasthit = false;
     s_cc = s_map.units[0].c;
     s_cr = s_map.units[0].r;
     for (int i = 0; i < s_map.nunits; i++) {
@@ -375,6 +380,16 @@ typedef struct {
     int proj;
     bool landed, counter, weak, resist, strong;
     int element;                     // the attack's (an elemental weapon, a spell, a realm's creature)
+    // The button lights (SDK 0.12). A hero's spell is cast level by level: level k is k lights in a row (a face button
+    // at random each, the next lit once the last was answered), up to the caster's top level (or what their PM pays
+    // for): a level 3 spell is 1 + 2 + 3 lights. A light missed casts the last level completed (none: level 0, the
+    // weakest). Its power and PM are that level's share of the spell's. A strike's critical and a bite's defence:
+    // one light at the blow.
+    int tier;                        // a spell's level as cast (its caster's top, then the level reached)
+    uint8_t stages, stage, step, reached;   // the levels it may reach; the one being built, its lights answered; done
+    bool chain, cueing, cue_named, crit, guard, guarded;
+    uint32_t light, hold;            // the light asked for; the time held while the lights are answered
+    int aura;                        // the caster's glow while the levels rise (fx_light id, -1: none)
 } action_t;
 #define QUEUE 4
 static action_t s_q[QUEUE];
@@ -456,6 +471,71 @@ static bool predict(int a, int act, int what, int b, effect_t *e)
 
 static void impact(action_t *q);
 
+static int spell_tier(int a);
+
+// ── The button lights in battle: windows by difficulty, a face button at random ──
+
+static uint32_t cue_window(bool strike)
+{
+    static const uint16_t spell[DIFFS] = { 1500, 1100, 800 }, blow[DIFFS] = { 320, 220, 150 };
+    return strike ? blow[g_diff] : spell[g_diff];
+}
+static uint32_t face_light(void) { return 1u << (rand() % 4); }
+static bool lights_on(void) { return fh1_lights_available() != 0; }
+
+// A spell's PM at level L (0..T, T its caster's top level): (L + 1) / (T + 1) of the spell's cost, rounded up (all
+// of it at the top).
+static int spell_cost(int spell, int L, int T)
+{
+    return (g_spells[spell].mp * (L + 1) + T) / (T + 1);
+}
+
+// A spell's next light: the first a moment after the weapon goes up, the next soon after the last was answered (a
+// little longer when a level was just reached).
+static void chain_cue(action_t *q)
+{
+    q->light = face_light();
+    const bool first = !q->reached && !q->step;
+    fh1_lights_cue(q->light, first ? 380 + rand() % 220 : q->step ? 140 + rand() % 120 : 280 + rand() % 160, cue_window(false));
+    q->cueing = true;
+    q->cue_named = false;
+}
+
+// A level reached: the caster's glow grows (wider and brighter at each), sparks burst round them, the level said.
+static void level_up(action_t *q, float hx, float hy)
+{
+    const int L = q->reached, el = g_spells[q->what].element;
+    const uint16_t c1 = el ? el_565(el, false) : 0x87f0, c2 = el ? el_565(el, true) : 0xffff;
+    if (q->aura >= 0) fx_light_off(q->aura);
+    q->aura = fx_light(hx, hy + 10, 26 + 18 * L, c1, 90 + 50 * L, true);
+    fx_burst(hx, hy - 12, c1, c2, 10 + 10 * L, 30 + 14 * L);
+    if (L >= q->tier) return;                                    // the top: "Perfeito!" says it
+    char t[16];
+    snprintf(t, sizeof(t), "Nível %d", L);
+    popup_at(q->actor, t, L >= 2 ? 0xffffff : 0x9fd8ff, -8);   // (under the colour named)
+}
+
+// The chain over: the spell is cast at the level it reached (0 when none was), paying that level's PM; its power the
+// level's share of the full spell's ((L + 1) / (T + 1)), a bonus when every level of the caster's was reached.
+static void chain_done(action_t *q)
+{
+    q->chain = false;
+    if (q->aura >= 0) fx_light_off(q->aura);
+    q->aura = -1;
+    const int T = q->tier, L = q->reached, a = q->amount;
+    s_f[q->actor].mp -= spell_cost(q->what, L, T);
+    if (L >= T) {
+        q->amount = a + (a > 0 ? (a + 3) / 4 : -((-a + 3) / 4));
+        popup_at(q->actor, T == 1 ? "Bônus!" : "Perfeito!", 0xffd040, -11);
+        fh1_lights_blink(0x0F, 2, 90, 60);
+    } else {
+        q->amount = a * (L + 1) / (T + 1);
+        if (!q->amount && a) q->amount = a > 0 ? 1 : -1;
+        if (!L) popup_at(q->actor, "Nível 0", 0x9fb0d0, -8);
+    }
+    q->tier = L > 0 ? L : 1;                                     // (its looks: the smallest at level 0)
+}
+
 // Starts an action of unit a on the unit at (c, r): false if it cannot go there.
 static bool start_action(int a, int act, int what, int c, int r, bool counter)
 {
@@ -468,7 +548,8 @@ static bool start_action(int a, int act, int what, int c, int r, bool counter)
     action_t *q = &s_q[s_nq++];
     const int amount = e.lo + (e.hi > e.lo ? rand() % (e.hi - e.lo + 1) : 0);
     *q = (action_t){ .actor = a, .target = b, .act = act, .what = what, .amount = amount, .mp = e.mp, .proj = -1,
-                     .counter = counter, .weak = e.weak, .resist = e.resist, .strong = e.strong, .element = e.element };
+                     .counter = counter, .weak = e.weak, .resist = e.resist, .strong = e.strong, .element = e.element,
+                     .aura = -1 };
     if (b != a) {
         u->dir = face_toward(u, c, r);
         u->aim = (int8_t)iso_aim8(u, c, r);                      // drawn facing the target, off the axes too
@@ -491,7 +572,16 @@ static bool start_action(int a, int act, int what, int c, int r, bool counter)
         }
     } else if (act == ACT_SPELL) {
         q->kind = K_CAST;
-        f->mp -= g_spells[what].mp;
+        q->tier = spell_tier(a);
+        if (f->hero && !s_show && !s_tier_force) {            // cast level by level (the lights), paid at the end
+            q->chain = true;
+            int top = q->tier;                                   // as high as their PM pays for
+            while (top > 0 && spell_cost(what, top, q->tier) > f->mp) top--;
+            q->stages = (uint8_t)top;
+            q->stage = 1;
+            if (!top) chain_done(q);                             // PM for level 0 only: cast so, no lights
+        } else
+            f->mp -= g_spells[what].mp;
         q->impact = 780;
         q->len = 1250;
         if (g_spells[what].element == EL_EARTH) {                // the rock has to land first
@@ -669,6 +759,44 @@ static void play_action(action_t *q, uint32_t dt)
         u->wpn_angle = 90;
         iso_hand(&s_map, u, &hx, &hy);
         const int el = g_spells[q->what].element;
+        if (q->chain && q->t >= 300) {                           // held, gathering, while the lights are answered
+            q->t = 300;
+            q->hold += dt;
+            if (!q->cueing) chain_cue(q);
+            int off;
+            const int r = fh1_lights_cue_result(&off);
+            if (r == FH1_CUE_OPEN && !lights_on() && !q->cue_named) {   // no lights: the colour said above the caster
+                static const char *const names[4] = { "Vermelho", "Amarelo", "Azul", "Verde" };
+                static const uint32_t rgb[4] = { 0xe5302c, 0xf4c21f, 0x2f6fe8, 0x2fb36a };
+                const int k = __builtin_ctz(q->light);
+                popup_at(q->actor, names[k], rgb[k], -30);
+                q->cue_named = true;
+            }
+            if (r >= FH1_CUE_HIT) {
+                q->cueing = false;
+                if (r == FH1_CUE_HIT) {                          // a light of this level; all of them: a level more
+                    snd_play(S_CONFIRM, 140 + 20 * q->stage);
+                    fx_glow(hx, hy - 12, el ? el_565(el, true) : 0xffff);
+                    if (++q->step >= q->stage) {
+                        q->reached = q->stage;
+                        level_up(q, hx, hy);
+                        if (q->reached >= q->stages) chain_done(q);
+                        else {
+                            q->stage++;
+                            q->step = 0;
+                            fh1_lights_blink(0x0F, 1, 120, 0);
+                        }
+                    }
+                } else {                                         // missed: cast as it stands
+                    snd_play(S_DENIED, 170);
+                    chain_done(q);
+                }
+            }
+            // The aura round the caster, fuller at each level reached.
+            const uint16_t c1 = el ? el_565(el, false) : 0x87f0, c2 = el ? el_565(el, true) : 0xffff;
+            for (int k = 0; k < q->reached; k++) fx_aura(hx, hy - 4, 8 + 7 * q->reached, c1, c2, el == EL_WATER ? FX_DRIP : el == EL_EARTH ? FX_DUST : el == EL_AIR ? FX_SWIRL : FX_RISE);
+            if ((q->hold / 40) % 2) fx_glow(hx, hy - 12, c1);
+        }
         if (q->t < 700 && (q->t / 30) % 2) fx_glow(hx, hy - 12, el ? el_565(el, false) : 0x87f0);
         {                                                        // a circle in the element's colours at its feet
             static const char *const circle[EL_COUNT] = { "fx.circle.0", "fx.circle.1", "fx.circle.2", "fx.circle.3", "fx.circle.4" };
@@ -679,7 +807,7 @@ static void play_action(action_t *q, uint32_t dt)
         if (q->t >= 650 && q->t - dt < 650) {
             static const snd_t sound[EL_COUNT] = { S_HEAL, S_FIRE, S_WATER, S_EARTH, S_THUNDER };
             snd_play(sound[el], 230);
-            cast_visual(s_map.units[q->target].c, s_map.units[q->target].r, q->actor, el, spell_tier(q->actor), tx, ty);
+            cast_visual(s_map.units[q->target].c, s_map.units[q->target].r, q->actor, el, q->tier, tx, ty);
         }
         break;
     }
@@ -708,9 +836,51 @@ static void play_action(action_t *q, uint32_t dt)
     default:
         break;
     }
+    // A bite on a hero from level 5: a light comes on as it lands; answered in time, half the harm (defence).
+    const bool guard_ok = q->kind == K_BITE && !s_f[q->actor].hero && s_f[q->target].hero && s_f[q->target].h->level >= 5 &&
+                          q->amount > 0 && lights_on() && !s_show;
+    if (guard_ok && !q->guard && !q->guarded && q->impact != 0xFFFFFFFF) {
+        const uint32_t w = cue_window(true);
+        if (q->t + w / 2 >= q->impact) {
+            fh1_lights_cue(face_light(), 0, w);
+            q->guard = true;
+        }
+    }
     if (q->t >= q->impact && q->impact != 0xFFFFFFFF) {
+        if (q->guard) {                                      // the blow waits for the answer
+            const int r = fh1_lights_cue_result(NULL);
+            if (r < FH1_CUE_HIT) {
+                if (q->len < q->t + 20) q->len = q->t + 20;
+                return;
+            }
+            q->guard = false;
+            q->guarded = true;
+            if (r == FH1_CUE_HIT) {
+                q->amount = (q->amount + 1) / 2;
+                popup_at(q->target, "Defesa!", 0x9fd8ff, -22);
+            }
+        }
         impact(q);
         q->impact = 0xFFFFFFFF;
+        // A hero's strike from level 5: a light as it lands; answered in time, a critical (half again).
+        if (q->kind == K_MELEE && s_f[q->actor].hero && s_f[q->actor].h->level >= 5 && q->amount > 0 && lights_on() &&
+            !s_show && !s_f[q->target].down) {
+            const uint32_t w = cue_window(true);
+            fh1_lights_cue(face_light(), 0, w);
+            q->crit = true;
+            if (q->len < q->t + w + 180) q->len = q->t + w + 180;
+        }
+    }
+    if (q->crit) {
+        const int r = fh1_lights_cue_result(NULL);
+        if (r >= FH1_CUE_HIT) {
+            q->crit = false;
+            if (r == FH1_CUE_HIT && !s_f[q->target].down) {
+                popup_at(q->target, "Crítico!", 0xffd040, -22);
+                snd_play(S_HIT, 240);
+                hurt(q->actor, q->target, q->amount / 2 > 0 ? q->amount / 2 : 1);
+            }
+        }
     }
 }
 
@@ -762,6 +932,8 @@ static bool actions_update(uint32_t dt)
     action_t *q = &s_q[0];
     play_action(q, dt);
     if (q->t >= q->len) {
+        if (q->chain || q->crit || q->guard) fh1_lights_cue_cancel();
+        if (q->aura >= 0) fx_light_off(q->aura);
         rest_pose(&s_map.units[q->actor]);
         memmove(&s_q[0], &s_q[1], (size_t)(s_nq - 1) * sizeof(action_t));
         s_nq--;
@@ -812,7 +984,9 @@ static void finish(bool won)
     game_store();
     s_st = ST_OVER;
     clear_marks();
-    banner(won ? "Vitória!" : "Derrota", 100000);
+    // The last realm's first fase cleared: they cheer until a button is pressed, then the summary, then the scene.
+    s_grow_win = won && g_result.cleared && g_battle.tier == 0 && !g_battle.show && tier_open(0, 1);
+    banner(s_grow_win ? "Finalmente vencemos!" : won ? "Vitória!" : "Derrota", 100000);
 }
 
 // ── Heroes ──
@@ -857,7 +1031,7 @@ static void open_menu(int i)
 
 static void open_list(int kind)
 {
-    static char notes[UI_ITEMS][16];
+    static char notes[UI_ITEMS][32];
     const fighter_t *f = &s_f[s_sel];
     memset(&s_list, 0, sizeof(s_list));
     s_list_kind = kind;
@@ -874,10 +1048,13 @@ static void open_list(int kind)
             spell_roll(f->h, k, &lo, &hi);
             s_list.items[n] = g_spells[k].name;
             s_list.colors[n] = g_spells[k].element ? g_elements[g_spells[k].element].rgb : 0x80ff90;
-            snprintf(notes[n], sizeof(notes[n]), "%dPM +%d~%d", g_spells[k].mp, lo, hi);
+            // Its PM: the first level's to the top's (a level's share each; the levels reached are paid).
+            const int T = spell_tier(f - s_f), lo_mp = s_show || s_tier_force ? g_spells[k].mp : spell_cost(k, 0, T);
+            if (lo_mp < g_spells[k].mp) snprintf(notes[n], sizeof(notes[n]), "%d-%dPM +%d~%d", lo_mp, g_spells[k].mp, lo, hi);
+            else snprintf(notes[n], sizeof(notes[n]), "%dPM +%d~%d", g_spells[k].mp, lo, hi);
             s_list.notes[n] = notes[n];
             s_list.note_colors[n] = spell_attuned(f->h, k) ? 0xffd040 : 0x9fd8ff;
-            if (f->mp < g_spells[k].mp) s_list.off |= 1u << n;
+            if (f->mp < lo_mp) s_list.off |= 1u << n;
             s_list_ids[n++] = k;
         }
     } else if (kind == L_ITEMS) {
@@ -1113,9 +1290,9 @@ static void input(void)
     case ST_CHOOSE: {
         if (dir >= 0) move_cursor(iso_map_dir(&s_map, dir), false);      // the D-pad as on screen, whatever the view
         if (g_keys.turn) iso_turn(&s_map, g_keys.turn, s_cc, s_cr);
-        const int n = key(FH1_KEY_X) ? next_hero(1) : key(FH1_KEY_Y) ? next_hero(-1) : -1;
+        const int n = key(FH1_KEY_BLUE) ? next_hero(1) : key(FH1_KEY_GREEN) ? next_hero(-1) : -1;
         if (n >= 0) cursor_to(n);
-        if (key(FH1_KEY_A)) {
+        if (key(FH1_KEY_RED)) {
             const int i = unit_index(iso_unit_at(&s_map, s_cc, s_cr));
             if (i >= 0 && s_f[i].hero && !s_f[i].done && !s_f[i].down) open_menu(i);
         }
@@ -1134,7 +1311,7 @@ static void input(void)
         break;
     }
     case ST_SHOW:                                                // only the menu: the show plays itself
-        if (key(FH1_KEY_START) || key(FH1_KEY_MENU) || key(FH1_KEY_B)) {
+        if (key(FH1_KEY_START) || key(FH1_KEY_MENU) || key(FH1_KEY_YELLOW)) {
             memset(&s_battle, 0, sizeof(s_battle));
             s_battle.title = "Mostra";
             s_battle.items[0] = "Continuar";
@@ -1171,7 +1348,7 @@ static void input(void)
         break;
     }
     case ST_MENU: {
-        if (key(FH1_KEY_Y) && s_menu.sel != M_WAIT) {        // the west button (Square, X on an Xbox pad): to Esperar
+        if (key(FH1_KEY_GREEN) && s_menu.sel != M_WAIT) {        // the west button (Square, X on an Xbox pad): to Esperar
             s_menu.sel = M_WAIT;
             snd_play(S_HOVER, 160);
         }
@@ -1226,7 +1403,7 @@ static void input(void)
     case ST_MOVE:
         if (dir >= 0) move_cursor(iso_map_dir(&s_map, dir), true);      // the D-pad as on screen, whatever the view
         if (g_keys.turn) iso_turn(&s_map, g_keys.turn, s_cc, s_cr);
-        if (key(FH1_KEY_A)) {
+        if (key(FH1_KEY_RED)) {
             uint8_t path[ISO_PATH];
             const int n = iso_path_to(&s_map, &s_map.units[s_sel], s_dist, s_from, s_cc, s_cr, path);
             if (n) {
@@ -1237,7 +1414,7 @@ static void input(void)
                 s_st = ST_BUSY;
             }
         }
-        if (key(FH1_KEY_B)) {
+        if (key(FH1_KEY_YELLOW)) {
             clear_marks();
             open_menu(s_sel);
         }
@@ -1246,34 +1423,35 @@ static void input(void)
         if (dir == FART_SE || dir == FART_SW) s_ti = (s_ti + 1) % s_tn;      // Right / Down: the next
         if (dir == FART_NW || dir == FART_NE) s_ti = (s_ti + s_tn - 1) % s_tn;   // Left / Up: the previous
         if (dir >= 0) cursor_to(s_tlist[s_ti]);
-        if (key(FH1_KEY_A) && start_action(s_sel, s_act, s_act_what, s_cc, s_cr, false)) {
+        if (key(FH1_KEY_RED) && start_action(s_sel, s_act, s_act_what, s_cc, s_cr, false)) {
             s_f[s_sel].acted = true;
             clear_marks();
             s_after_busy = ST_MENU;
             s_st = ST_BUSY;
         }
-        if (key(FH1_KEY_B)) {
+        if (key(FH1_KEY_YELLOW)) {
             clear_marks();
             if (s_act == ACT_ATTACK) open_menu(s_sel);
             else open_list(s_act == ACT_SPELL ? L_MAGIC : L_ITEMS);
         }
         break;
     case ST_OVER:
-        if (key(FH1_KEY_A) && g_t > s_banner_until - 100000 + 800) {
+        if ((key(FH1_KEY_RED) || (s_grow_win && g_keys.edge)) && g_t > s_banner_until - 100000 + 800) {
             s_st = ST_SUMMARY;
             s_summary_t = 0;
+            for (int i = 0; i < s_map.nunits; i++) s_map.units[i].lunge_y = 0;   // (the cheering over)
         }
         break;
     case ST_SUMMARY:
-        if (key(FH1_KEY_A)) {
+        if (key(FH1_KEY_RED)) {
             if (s_summary_t < summary_length()) s_summary_t = summary_length();   // A skips the counting
-            else if (g_result.cleared && g_battle.tier == 0 && !g_battle.show && tier_open(0, 1)) scene_start();   // the
+            else if (s_grow_win) scene_start();                  // the
             // last realm's first fase cleared: the island grows, the fourth hero comes
             else s_ended = true;
         }
         break;
-    case ST_SCENE:                                                // A: straight to the dark
-        if (key(FH1_KEY_A) || key(FH1_KEY_START)) scene_skip();
+    case ST_SCENE:                                                // red: straight to the dark
+        if (key(FH1_KEY_RED) || key(FH1_KEY_START)) scene_skip();
         break;
     default:
         break;
@@ -1872,20 +2050,29 @@ static void draw_preview(const ui_t *u, int i, int x, int y, bool ok, const effe
 
 static ui_t s_last_ui;                                            // the screen battle_frame drew last (bench)
 
-// ── The island growing: the end of a realm's first fase, the first time. After the summary the arena's island
-// grows out of the sea in waves; a portal opens on the new land and a shadow steps out of it, calling creatures of
-// the second fase onto the island; a portal opens by the heroes, the hero left out of the party steps out and takes
-// them all away; dark, then the party, four strong. A skips to the dark. ──
+// ── The island growing: the end of the last realm's first fase, the first time. The heroes cheer ("Finalmente
+// vencemos!") until a button is pressed; the summary; then the battle comes back out of the dark: the ground shakes
+// ("O que está acontecendo????"), the arena's island grows out of the sea in waves; a portal opens on the new land
+// and a shadow steps out of it (a pause), claims the island and calls a creature of each realm's second fase (their
+// big ones) onto it; back on the heroes ("Oh não, estamos perdidos..."; a pause) the creatures come at them; a portal
+// opens by the heroes, the hero left out of the party steps out ("Sigam-me!!!") and they all walk into it, the one
+// who came last; dark, then the party, four strong. Red or Start skips to the dark. ──
 
 #define GROW_SIZE 24
-enum { SC_RISE, SC_PORTAL, SC_SHADOW, SC_SUMMON, SC_TAUNT, SC_DOOR, SC_RESCUER, SC_CAST, SC_AWAY, SC_LAST, SC_FADE };
+enum { SC_DAWN, SC_QUAKE, SC_RISE, SC_PORTAL, SC_SHADOW, SC_SPEAK, SC_SUMMON, SC_TAUNT, SC_LOST, SC_DOOR, SC_RESCUER,
+       SC_WALK, SC_FADE };
+// The creatures it calls: each realm's big one, first seen in its second fase.
+static const uint8_t s_sc_foes[REALMS] = { E_GOLEM_FOGO, E_TITA_GELO, E_GOLEM, E_TITA_VENTO };
 static struct {
     int step;
     uint32_t t;                      // ms into the step
     int vp[2], vf[2];                // the shadow's portal and the cell before it
     int hp[2], hf[2];                // the heroes' portal and the cell before it
-    int shadow, rescuer, nsum, sum[4], gone;
+    int shadow, rescuer, nsum, sum[REALMS];
+    int walker;                      // the hero walking into the portal (-1: none yet)
+    int aura, power;                 // the shadow's glow as it powers up (fx_light, -1: none), the levels reached
     bool fresh;                      // the step has just begun
+    bool packs;                      // the other realms' creatures loaded
     int hc, hr;                      // the heroes' middle
 } s_sc;
 
@@ -1897,9 +2084,10 @@ static bool sc_free(int c, int r)
 }
 
 // A portal's cell and the one before it (toward the heroes), as near as can be to dist steps from them; on the new
-// land when away (far), else round them.
-static bool sc_portal_spot(int dist, int out[2], int front[2])
+// land when away (far), else round them; away: on the heroes' far side from the shadow's portal (their way out).
+static bool sc_portal_spot(int dist, bool away, int out[2], int front[2])
 {
+    const int vd = abs(s_sc.hc - s_sc.vp[0]) + abs(s_sc.hr - s_sc.vp[1]);
     int best = 1 << 30;
     for (int r = 1; r < s_map.rows - 1; r++)
         for (int c = 1; c < s_map.cols - 1; c++) {
@@ -1908,6 +2096,7 @@ static bool sc_portal_spot(int dist, int out[2], int front[2])
             if (abs(dc) >= abs(dr)) f0 += dc > 0 ? 1 : -1;
             else f1 += dr > 0 ? 1 : -1;
             if (abs(d - dist) >= best || !sc_free(c, r) || !sc_free(f0, f1)) continue;
+            if (away && abs(c - s_sc.vp[0]) + abs(r - s_sc.vp[1]) <= vd) continue;
             best = abs(d - dist);
             out[0] = c, out[1] = r, front[0] = f0, front[1] = f1;
         }
@@ -1953,6 +2142,28 @@ static void sc_vanish(int i)
     iso_feet(&s_map, &s_map.units[i], &x, &y);
     s_map.units[i].hidden = true;
     fx_sparkle((float)x, (float)y - 10, 0xffff, 14);
+    snd_play(S_HEAL, 150);
+}
+
+// Unit i walks toward (c, r), at most steps cells, to the reachable cell nearest it but not nearer than keep
+// (0: onto it when it can).
+static bool sc_walk(int i, int c, int r, int steps, int keep)
+{
+    iso_unit_t *u = &s_map.units[i];
+    iso_reach(&s_map, u, steps, 4, s_dist, s_from);
+    const int here = abs(u->c - c) + abs(u->r - r);
+    int best = -1, bd = here > keep ? here - keep : 0;
+    for (int k = 0; k < COLS * ROWS; k++) {
+        if (s_dist[k] == 255 || !s_dist[k]) continue;
+        const int d = abs(k % COLS - c) + abs(k / COLS - r);
+        if (d < keep) continue;
+        if (d - keep < bd) bd = d - keep, best = k;
+    }
+    if (best < 0) return false;
+    uint8_t path[64];
+    const int n = iso_path_to(&s_map, u, s_dist, s_from, best % COLS, best / COLS, path);
+    if (n > 0) iso_walk(u, path, n);
+    return n > 0;
 }
 
 static void sc_door(int k, const int at[2])
@@ -1970,23 +2181,37 @@ static void sc_door(int k, const int at[2])
     s_portal_c[k] = at[0], s_portal_r[k] = at[1];
 }
 
+static void heroes_middle(void);
+static void sc_camera(uint32_t dt);
+
+// The heroes cheering (the win before the scene): hops, each its own, sparks at the top; the camera on them.
+static void cheer(uint32_t dt)
+{
+    heroes_middle();
+    sc_focus(s_sc.hc, s_sc.hr);
+    sc_camera(dt);
+    for (int i = 0; i < s_map.nunits; i++) {
+        iso_unit_t *u = &s_map.units[i];
+        if (!s_f[i].hero || s_f[i].down || u->hidden) continue;
+        const int p = (int)((g_t + (uint32_t)i * 230) % 720);
+        u->lunge_y = (int8_t)(p < 300 ? -(p * (300 - p)) / 1800 : 0);
+        if (p >= 150 && p < 150 + 40 && (g_t / 40) % 2 == 0) {
+            int x, y;
+            iso_feet(&s_map, u, &x, &y);
+            fx_sparkle((float)x, (float)y - 30, 0xffe0, 4);
+        }
+    }
+}
+
 static void scene_start(void)
 {
     memset(&s_sc, 0, sizeof(s_sc));
-    s_sc.shadow = s_sc.rescuer = -1;
+    s_sc.shadow = s_sc.rescuer = s_sc.walker = s_sc.aura = -1;
     s_st = ST_SCENE;
     s_sel = -1;
     clear_marks();
-    grow_island(GROW_SIZE);                                      // the arena in the middle of an island of the second fase's
-    int nh = 0;
-    for (int i = 0; i < s_map.nunits; i++)
-        if (s_f[i].hero && !s_f[i].down) s_sc.hc += s_map.units[i].c, s_sc.hr += s_map.units[i].r, nh++;
-    if (nh) s_sc.hc /= nh, s_sc.hr /= nh;
-    else s_sc.hc = s_map.cols / 2, s_sc.hr = s_map.rows / 2;
-    sc_focus(s_sc.hc, s_sc.hr);
-    banner("A ilha desperta...", 2600);
-    fx_screen(FX_SCREEN_SHAKE, 3200, 2);
-    snd_play(S_EARTH, 230);
+    s_banner[0] = 0;
+    sc_go(SC_DAWN);
 }
 
 static void scene_done(void)
@@ -1996,27 +2221,76 @@ static void scene_done(void)
     s_ended = true;
 }
 
+static void heroes_middle(void)
+{
+    int nh = 0;
+    s_sc.hc = s_sc.hr = 0;
+    for (int i = 0; i < s_map.nunits; i++)
+        if (s_f[i].hero && !s_map.units[i].hidden) s_sc.hc += s_map.units[i].c, s_sc.hr += s_map.units[i].r, nh++;
+    if (nh) s_sc.hc /= nh, s_sc.hr /= nh;
+    else s_sc.hc = s_map.cols / 2, s_sc.hr = s_map.rows / 2;
+}
+
+// The camera eases to the cell in focus, two thirds down the screen (below the banners).
+static void sc_camera(uint32_t dt)
+{
+    int x, y;
+    iso_world(&s_map, s_cc, s_cr, &x, &y);
+    const int tx = x - s_last_ui.w / 2, ty = y - s_last_ui.h * 2 / 3;
+    float k = dt / 450.0f;
+    if (k > 1) k = 1;
+    s_map.camx += (int)((tx - s_map.camx) * k);
+    s_map.camy += (int)((ty - s_map.camy) * k);
+}
+
 static void scene_update(uint32_t dt)
 {
     const bool fresh = s_sc.fresh;                               // (the step's first frame)
     s_sc.fresh = false;
-    {                                                            // the camera eases to the cell in focus
-        int x, y;
-        iso_world(&s_map, s_cc, s_cr, &x, &y);
-        const int tx = x - s_last_ui.w / 2, ty = y - s_last_ui.h * 2 / 3;   // (below the banners)
-        float k = dt / 450.0f;
-        if (k > 1) k = 1;
-        s_map.camx += (int)((tx - s_map.camx) * k);
-        s_map.camy += (int)((ty - s_map.camy) * k);
-    }
+    sc_camera(dt);
     s_sc.t += dt;
     const uint32_t t = s_sc.t;
-    const int el = g_realms[g_battle.realm].element;
     char line[40];
+    if (s_sc.shadow >= 0 && !s_map.units[s_sc.shadow].hidden && t % 700 < dt) {   // its eyes: a red glint now and then
+        int x, y;
+        iso_feet(&s_map, &s_map.units[s_sc.shadow], &x, &y);
+        fx_glow((float)x, (float)y - 24, 0xf800);
+    }
     switch (s_sc.step) {
+    case SC_DAWN:                                                // out of the dark (the other realms' creatures load)
+        if (!s_sc.packs && t > 0) {
+            s_sc.packs = true;
+            char pack[96];
+            for (int r = 0; r < REALMS; r++) {
+                if (r == g_battle.realm) continue;
+                snprintf(pack, sizeof(pack), "%s/assets/realm-%s.fart", fh1_app_dir(), g_realms[r].key);
+                if (!fart_extend_more(&g_art, pack)) fh1_log("scene: no creatures pack %s", pack);
+            }
+            heroes_middle();
+            sc_focus(s_sc.hc, s_sc.hr);
+            s_sc.t = 0;                                          // (the loading took its time: the fade from now)
+        }
+        if (s_sc.packs && t >= 900) sc_go(SC_QUAKE);
+        break;
+    case SC_QUAKE:                                               // the ground shakes before anything is seen
+        if (fresh) {
+            banner("O que está acontecendo????", 3000);
+            fx_screen(FX_SCREEN_SHAKE, 3000, 2);
+            snd_play(S_EARTH, 230);
+        }
+        if (t >= 3000) sc_go(SC_RISE);
+        break;
     case SC_RISE:                                                // the island grows; then to where the portal opens
-        if (!iso_emerging(&s_map) || t > 9000) {
-            if (sc_portal_spot(11, s_sc.vp, s_sc.vf)) {
+        if (fresh) {
+            grow_island(GROW_SIZE);                              // the arena in the middle of an island of the second fase's
+            heroes_middle();
+            sc_focus(s_sc.hc, s_sc.hr);
+            banner("A ilha desperta...", 2600);
+            fx_screen(FX_SCREEN_SHAKE, 3200, 2);
+            snd_play(S_EARTH, 230);
+        }
+        if (t > 400 && (!iso_emerging(&s_map) || t > 9000)) {
+            if (sc_portal_spot(11, false, s_sc.vp, s_sc.vf)) {
                 sc_focus(s_sc.vf[0], s_sc.vf[1]);
                 sc_go(SC_PORTAL);
             } else {
@@ -2025,11 +2299,11 @@ static void scene_update(uint32_t dt)
         }
         break;
     case SC_PORTAL:
-        if (t >= 500 && s_portal_c[0] < 0) sc_door(0, s_sc.vp);
-        if (t >= 1300 && s_portal_c[0] >= 0 && !portal_shown(&s_portal[0])) portal_open(&s_portal[0]);
-        if (t >= 2300) sc_go(SC_SHADOW);
+        if (t >= 700 && s_portal_c[0] < 0) sc_door(0, s_sc.vp);
+        if (t >= 1500 && s_portal_c[0] >= 0 && !portal_shown(&s_portal[0])) portal_open(&s_portal[0]);
+        if (t >= 2600) sc_go(SC_SHADOW);
         break;
-    case SC_SHADOW:                                              // the shadow steps out
+    case SC_SHADOW:                                              // the shadow steps out; then a silence
         if (s_sc.shadow < 0) {
             s_sc.shadow = sc_unit(g_classes[CLS_PALADIN].art, false, s_sc.vf[0], s_sc.vf[1]);
             if (s_sc.shadow >= 0) s_map.units[s_sc.shadow].shade = villain_shade();
@@ -2037,23 +2311,45 @@ static void scene_update(uint32_t dt)
             banner("Uma sombra surge...", 2200);
             snd_play(S_THUNDER, 200);
         }
-        if (s_sc.shadow >= 0 && t % 700 < dt) {                   // its eyes: a red glint now and then
+        if (t >= 4200) sc_go(SC_SPEAK);
+        break;
+    case SC_SPEAK:                                               // its words, long enough to read, then a moment clear
+        if (fresh) banner("A ilha é minha!", 3200);
+        if (t >= 3800) sc_go(SC_SUMMON);
+        break;
+    case SC_SUMMON: {                                            // a creature of each realm, on circles of its element
+        // First it powers up as a hero's spell chained to its third level, perfect: three rises of a violet glow, a
+        // flash; the creatures come after (POWER ms), the glow on it until it speaks again.
+        enum { POWER = 2400 };
+        static const uint16_t v1 = 0x79f9, v2 = 0xb49f;          // the shadow's violet, dark and light
+        if (s_sc.shadow >= 0) {
             int x, y;
             iso_feet(&s_map, &s_map.units[s_sc.shadow], &x, &y);
-            fx_glow((float)x, (float)y - 24, 0xf800);
+            const float fx_ = (float)x, fy_ = (float)y;
+            for (int L = 1; L <= 3; L++)
+                if (t >= 300 + 600 * (uint32_t)(L - 1) && s_sc.power < L) {
+                    s_sc.power = L;
+                    if (s_sc.aura >= 0) fx_light_off(s_sc.aura);
+                    s_sc.aura = fx_light(fx_, fy_ + 10, 26 + 18 * L, v1, 90 + 50 * L, true);
+                    fx_burst(fx_, fy_ - 24, v1, v2, 10 + 10 * L, 30 + 14 * L);
+                    snd_play(S_CONFIRM, 140 + 20 * L);
+                }
+            if (t >= 2100 && t - dt < 2100) {                    // perfect: the flash
+                fx_burst(fx_, fy_ - 24, v2, 0xffff, 60, 90);
+                fx_screen(FX_SCREEN_NEGATIVE, 160, 1);
+                snd_play(S_THUNDER, 200);
+            }
+            for (int k = 0; k < s_sc.power; k++) fx_aura(fx_, fy_ - 16, 8 + 7 * s_sc.power, v1, v2, FX_SWIRL);
         }
-        if (t >= 2400) sc_go(SC_SUMMON);
-        break;
-    case SC_SUMMON:                                              // it calls the second fase's creatures
         if (fresh) {
-            banner("A ilha é minha!", 2400);
+            s_banner[0] = 0;                                     // (nothing over them while they come)
             const int ring[8][2] = { { -2, 0 }, { 0, -2 }, { 2, 0 }, { 0, 2 }, { -2, -2 }, { 2, -2 }, { 2, 2 }, { -2, 2 } };
-            for (int k = 0; k < 8 && s_sc.nsum < 4; k++) {
+            for (int k = 0; k < 8 && s_sc.nsum < REALMS; k++) {
                 const int c = s_sc.vf[0] + ring[k][0], r = s_sc.vf[1] + ring[k][1];
                 if (!sc_free(c, r)) continue;
+                const int realm = s_sc.nsum;
                 foe_t foe;
-                const realm_t *rm = &g_realms[g_battle.realm];
-                foe_make(rm->foes[s_sc.nsum % rm->nfoes], g_battle.realm, 5, false, &foe);
+                foe_make(s_sc_foes[realm], realm, 5, false, &foe);
                 const int i = sc_unit(foe.art, true, c, r);
                 if (i < 0) break;
                 s_map.units[i].shade = foe.shade;
@@ -2063,40 +2359,57 @@ static void scene_update(uint32_t dt)
                 int x, y;
                 iso_world(&s_map, c, r, &x, &y);
                 char an[16];
-                snprintf(an, sizeof(an), "fx.circle.%d", el);
-                fx_play(fart_anim(&g_art, an), (float)x, (float)y, false, 250 * k);
+                snprintf(an, sizeof(an), "fx.circle.%d", g_realms[realm].element);
+                fx_play(fart_anim(&g_art, an), (float)x, (float)y, false, POWER + 600 * (uint32_t)realm);
             }
         }
         for (int k = 0; k < s_sc.nsum; k++)
-            if (t >= 700 + 250 * (uint32_t)k && s_map.units[s_sc.sum[k]].hidden) {
-                sc_appear(s_sc.sum[k], el_565(el, false), el_565(el, true));
-                snd_play(S_ENCOUNTER, 140);
+            if (t >= POWER + 800 + 600 * (uint32_t)k && s_map.units[s_sc.sum[k]].hidden) {
+                const int e = g_realms[k].element;
+                sc_appear(s_sc.sum[k], el_565(e, false), el_565(e, true));
+                snd_play(S_ENCOUNTER, 150);
             }
-        if (t >= 2900) sc_go(SC_TAUNT);
+        if (t >= POWER + 800 + 600 * REALMS + 1400) sc_go(SC_TAUNT);   // a look at them all before it speaks again
         break;
+    }
     case SC_TAUNT:
-        if (fresh) banner("Acabem com eles!", 1800);
-        if (t >= 1600) {
-            if (!sc_portal_spot(2, s_sc.hp, s_sc.hf)) {
-                sc_go(SC_LAST);
+        if (fresh) {
+            banner("Acabem com eles!", 3000);
+            if (s_sc.aura >= 0) fx_light_off(s_sc.aura);       // (its power spent)
+            s_sc.aura = -1;
+        }
+        if (t >= 3400) {
+            heroes_middle();
+            sc_focus(s_sc.hc, s_sc.hr);
+            sc_go(SC_LOST);
+        }
+        break;
+    case SC_LOST:                                                // back on the heroes; a silence; the creatures come
+        if (fresh) banner("Oh não, estamos perdidos...", 2600);
+        if (t >= 3800 && t - dt < 3800) {
+            for (int k = 0; k < s_sc.nsum; k++) sc_walk(s_sc.sum[k], s_sc.hc, s_sc.hr, 5, 3);   // (not onto them)
+            snd_play(S_ENCOUNTER, 170);
+        }
+        if (t >= 5400) {
+            if (!sc_portal_spot(2, true, s_sc.hp, s_sc.hf) && !sc_portal_spot(2, false, s_sc.hp, s_sc.hf)) {
+                sc_go(SC_FADE);
                 break;
             }
-            sc_focus(s_sc.hc, s_sc.hr);
             sc_go(SC_DOOR);
         }
         break;
     case SC_DOOR:                                                // a golden portal by the heroes
-        if (t >= 600 && s_portal_c[1] < 0) sc_door(1, s_sc.hp);
-        if (t >= 1300 && s_portal_c[1] >= 0 && !portal_shown(&s_portal[1])) portal_open(&s_portal[1]);
-        if (t >= 2200) sc_go(SC_RESCUER);
+        if (t >= 300 && s_portal_c[1] < 0) sc_door(1, s_sc.hp);
+        if (t >= 900 && s_portal_c[1] >= 0 && !portal_shown(&s_portal[1])) portal_open(&s_portal[1]);
+        if (t >= 1800) sc_go(SC_RESCUER);
         break;
-    case SC_RESCUER:                                             // the hero left out steps out of it
+    case SC_RESCUER:                                             // the hero left out steps out of it, then aside
         if (s_sc.rescuer < 0) {
             int who = -1;
             for (int i = 0; i < ROSTER && who < 0; i++)
                 if (!g_save.heroes[i].in_party) who = i;
             if (who < 0) {
-                sc_go(SC_LAST);
+                sc_go(SC_WALK);
                 break;
             }
             hero_t *h = &g_save.heroes[who];
@@ -2108,64 +2421,115 @@ static void scene_update(uint32_t dt)
                 dress(s_sc.rescuer);
                 sc_appear(s_sc.rescuer, 0xffe0, 0xffff);
             }
-            snprintf(line, sizeof(line), "%s: Segurem-se!", h->name);
-            banner(line, 2200);
+            snprintf(line, sizeof(line), "%s: Sigam-me!!!", h->name);
+            banner(line, 2400);
             snd_play(S_REVIVE, 200);
         }
-        if (t >= 2000) sc_go(SC_CAST);
-        break;
-    case SC_CAST:                                                // a teleport for them all: circles under each
-        if (fresh) {
-            snd_play(S_HEAL, 220);
-            for (int i = 0; i < s_map.nunits; i++) {
-                if (!s_f[i].hero || s_map.units[i].hidden) continue;
-                int x, y;
-                iso_world(&s_map, s_map.units[i].c, s_map.units[i].r, &x, &y);
-                fx_play(fart_anim(&g_art, "fx.circle.0"), (float)x, (float)y, false, 0);
+        if (t >= 1600 && t - dt < 1600 && s_sc.rescuer >= 0) {   // out of the way of the portal
+            static const int8_t dc[4] = { 1, 0, -1, 0 }, dr[4] = { 0, 1, 0, -1 };
+            for (int d = 0; d < 4; d++) {
+                const int c = s_sc.hf[0] + dc[d], r = s_sc.hf[1] + dr[d];
+                if ((c != s_sc.hp[0] || r != s_sc.hp[1]) && sc_free(c, r)) {
+                    sc_walk(s_sc.rescuer, c, r, 1, 0);
+                    break;
+                }
             }
         }
-        if (t >= 1100) sc_go(SC_AWAY), s_sc.gone = 0;
+        if (t >= 2600) sc_go(SC_WALK);
         break;
-    case SC_AWAY:                                                // one by one into the light, the rescuer last
-        if (t >= (uint32_t)s_sc.gone * 260) {
-            int k = 0, next = -1;
-            for (int i = 0; i < s_map.nunits && next < 0; i++)
-                if (s_f[i].hero && i != s_sc.rescuer && !s_map.units[i].hidden && k++ >= 0) next = i;
-            if (next < 0) next = s_sc.rescuer;
-            if (next >= 0 && !s_map.units[next].hidden) sc_vanish(next);
-            else if (s_portal_c[1] >= 0 && portal_shown(&s_portal[1])) portal_close(&s_portal[1]);
-            s_sc.gone++;
+    case SC_WALK: {                                              // one by one into the portal, the rescuer last
+        if (s_sc.walker >= 0) {
+            iso_unit_t *u = &s_map.units[s_sc.walker];
+            if (iso_busy(u) && t < 6000) break;                  // still on the way
+            sc_vanish(s_sc.walker);                              // there (or as near as it got): into the light
+            s_sc.walker = -1;
+            s_sc.t = 0;
+            break;
         }
-        if (t >= 3200) sc_go(SC_LAST);
-        break;
-    case SC_LAST:
-        if (fresh) {
-            if (s_sc.shadow >= 0) sc_focus(s_sc.vf[0], s_sc.vf[1]);
-            banner("Fujam, por ora...", 2200);
+        if (t < 250) break;
+        int next = -1;
+        for (int i = 0; i < s_map.nunits && next < 0; i++)
+            if (s_f[i].hero && i != s_sc.rescuer && !s_map.units[i].hidden) next = i;
+        if (next < 0 && s_sc.rescuer >= 0 && !s_map.units[s_sc.rescuer].hidden) next = s_sc.rescuer;
+        if (next < 0) {                                          // all gone: the portal closes
+            if (s_portal_c[1] >= 0 && portal_shown(&s_portal[1])) portal_close(&s_portal[1]);
+            sc_go(SC_FADE);
+            break;
         }
-        if (t >= 2400) sc_go(SC_FADE);
+        if (s_f[next].down) {                                    // a fallen hero: the light takes it where it lies
+            sc_vanish(next);
+            s_sc.t = 0;
+            break;
+        }
+        s_sc.walker = next;
+        sc_focus(s_sc.hf[0], s_sc.hf[1]);
+        if (!sc_walk(next, s_sc.hf[0], s_sc.hf[1], 30, 0)) s_sc.t = 6000;   // no way there: at once
+        else s_sc.t = 0;
         break;
+    }
     case SC_FADE:
-        if (t >= 900) scene_done();
+        if (t >= 1200) scene_done();
         break;
     }
 }
 
 static void scene_skip(void)
 {
+    if (s_sc.aura >= 0) fx_light_off(s_sc.aura);
+    s_sc.aura = -1;
     if (s_sc.step != SC_FADE && s_sc.t > 300) sc_go(SC_FADE);
 }
 
-// The dark at the end (a fade over the whole screen).
+// The dark: coming out of it at the start, going into it at the end (a fade over the whole screen).
 static void scene_draw(const ui_t *u)
 {
-    if (s_sc.step != SC_FADE) return;
-    int k = 256 - (int)(s_sc.t * 256 / 900);
+    int k;
+    if (s_sc.step == SC_DAWN) k = s_sc.packs ? (int)(s_sc.t * 256 / 900) : 0;
+    else if (s_sc.step == SC_FADE) k = 256 - (int)(s_sc.t * 256 / 900);
+    else return;
     if (k < 0) k = 0;
+    if (k > 256) k = 256;
     for (int i = 0; i < u->w * u->h; i++) {
         const uint16_t v = u->px[i];
         u->px[i] = (uint16_t)(((((v >> 11) * k) >> 8) << 11) | (((((v >> 5) & 63) * k) >> 8) << 5) | (((v & 31) * k) >> 8));
     }
+}
+
+// The tests' "último golpe" (the last realm's first fase, its boss battle): the creatures but the boss fall, the boss
+// comes, is left at 1 PV with a hero beside it, on the heroes' turn: one blow wins and the scene follows.
+void battle_host_kill(int i);
+void battle_host_place(int i, int c, int r, int dir);
+static void test_hit_update(void)
+{
+    if (!s_test_hit || s_st != ST_CHOOSE || s_boss_in >= 0) return;
+    int boss = -1;
+    for (int i = 0; i < s_map.nunits; i++)
+        if (!s_f[i].hero && s_f[i].foe.boss && !s_f[i].down && !s_f[i].absent) boss = i;
+    if (s_test_hit == 1) {                                       // the others fall
+        s_test_hit = 2;
+        battle_host_kill(-1);
+        return;
+    }
+    if (boss < 0) {                                              // the boss called in
+        const int b = waiting_boss();
+        if (b >= 0) boss_enter(b);
+        return;
+    }
+    s_f[boss].hp = 1;
+    int hero = -1;
+    for (int i = 0; i < s_map.nunits && hero < 0; i++)
+        if (s_f[i].hero && !s_f[i].down && !shoots(&s_f[i])) hero = i;
+    static const int8_t dc[4] = { 1, 0, -1, 0 }, dr[4] = { 0, 1, 0, -1 };
+    for (int d = 0; d < 4 && hero >= 0; d++) {
+        const int c = s_map.units[boss].c + dc[d], r = s_map.units[boss].r + dr[d];
+        if (!sc_free(c, r)) continue;
+        battle_host_place(hero, c, r, (d + 2) & 3);
+        s_map.units[hero].dir = face_toward(&s_map.units[hero], s_map.units[boss].c, s_map.units[boss].r);
+        cursor_to(hero);
+        break;
+    }
+    banner("Teste: o último golpe", 2500);
+    s_test_hit = 0;
 }
 
 screen_t battle_frame(const ui_t *u, uint32_t dt)
@@ -2184,6 +2548,8 @@ screen_t battle_frame(const ui_t *u, uint32_t dt)
     if (s_leave) return SCR_QUIT;                                 // the loop's closing frees the battle
     if (s_st == ST_SUMMARY) s_summary_t += dt;
     if (s_st == ST_SCENE) scene_update(dt);
+    if (s_st == ST_OVER && s_grow_win) cheer(dt);
+    test_hit_update();
     actions_update(dt);
     ambient(dt);
     fx_update(dt);
@@ -2191,7 +2557,7 @@ screen_t battle_frame(const ui_t *u, uint32_t dt)
     iso_update(&s_map, dt);
     int cx, cy;
     iso_world(&s_map, s_cc, s_cr, &cx, &cy);
-    if (!s_cam_fixed && s_st != ST_SCENE) iso_follow(&s_map, cx, cy, u->w, u->h, dt);   // (a scene moves its own)
+    if (!s_cam_fixed && s_st != ST_SCENE && !(s_st == ST_OVER && s_grow_win)) iso_follow(&s_map, cx, cy, u->w, u->h, dt);   // (a scene moves its own)
     const bool show_cursor = s_st == ST_CHOOSE || s_st == ST_MOVE;
     int shx, shy;                                                 // the screen shaking: the camera, while drawing
     fx_screen_offset(&shx, &shy);
@@ -2258,18 +2624,18 @@ screen_t battle_frame(const ui_t *u, uint32_t dt)
         ui_box(u, u->w - hw - 16, 4, hw + 12, 22);
         ui_hints(u, u->w - hw - 10, 11, "{s} girar", 0xf0f0f0);
     } else if (s_st == ST_SHOW) {
-        const int hw = ui_hints_width("{B} menu");
+        const int hw = ui_hints_width("{YELLOW} menu");
         ui_box(u, u->w - hw - 16, 4, hw + 12, 22);
-        ui_hints(u, u->w - hw - 10, 11, "{B} menu", 0xf0f0f0);
+        ui_hints(u, u->w - hw - 10, 11, "{YELLOW} menu", 0xf0f0f0);
     } else if (s_st == ST_MOVE || s_st == ST_TARGET) {
         ui_box(u, u->w - 172, 4, 168, 22);
-        if (s_st == ST_MOVE) ui_hints(u, u->w - 166, 11, "Mover para onde? {A}", 0xf0f0f0);
-        else ui_hints(u, u->w - 166, 11, "Alvo: {LR} {A} {B}", 0xf0f0f0);
+        if (s_st == ST_MOVE) ui_hints(u, u->w - 166, 11, "Mover para onde? {RED}", 0xf0f0f0);
+        else ui_hints(u, u->w - 166, 11, "Alvo: {LR} {RED} {YELLOW}", 0xf0f0f0);
     }
     if (s_banner[0] && (g_t < s_banner_until || s_st == ST_OVER) && s_st != ST_SUMMARY) ui_banner(u, s_banner, 0xf8d870);
     if (s_st == ST_OVER) {
         ui_box(u, (u->w - 120) / 2, u->h / 2, 120, 22);
-        ui_hints(u, (u->w - 120) / 2 + 12, u->h / 2 + 7, "{A} continuar", 0xf0f0f0);
+        ui_hints(u, (u->w - 120) / 2 + 12, u->h / 2 + 7, "{RED} continuar", 0xf0f0f0);
     }
     if (s_st == ST_SUMMARY) summary_draw(u, s_summary_t);
     if (s_st == ST_SCENE) scene_draw(u);

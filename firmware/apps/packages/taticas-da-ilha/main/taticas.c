@@ -5,12 +5,47 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define KEYS (FH1_KEY_MENU + 1)
+#define KEYS (FH1_KEY_R1 + 1)
 
 keys_t g_keys;
 fart_t g_art;
 uint32_t g_t;
 bool g_info;
+int g_diff = DIFF_NORMAL;
+
+void diff_load(void)
+{
+    char v[4];
+    if (fh1_setting_get("difficulty", v, sizeof(v)) && v[0] >= '0' && v[0] < '0' + DIFFS) g_diff = v[0] - '0';
+}
+
+void diff_next(void)
+{
+    g_diff = (g_diff + 1) % DIFFS;
+    const char v[2] = { (char)('0' + g_diff), 0 };
+    fh1_setting_set("difficulty", v);
+}
+
+void game_unlock(void)
+{
+    game_new();
+    for (int i = 0; i < ROSTER; i++) {
+        g_save.heroes[i].level = 10;
+        g_save.heroes[i].xp = 0;
+        g_save.heroes[i].in_party = true;
+    }
+    for (int r = 0; r < REALMS; r++)
+        for (int t = 0; t < TIERS - 1; t++) g_save.won[r][t] = (uint8_t)g_tier_len[t];
+    g_save.coins = 5000;
+    game_store();
+    fh1_log("dev: everything open (heroes at level 10, fases 1 and 2 won), saved");
+}
+
+const char *diff_name(void)
+{
+    static const char *const names[DIFFS] = { "Fácil", "Normal", "Difícil" };
+    return names[g_diff];
+}
 
 static screen_t s_screen = SCR_TITLE;
 static uint32_t s_rep_t, s_frame_ms;
@@ -40,20 +75,22 @@ static void read_keys(uint32_t dt)
     }
     s_rep_t = any ? s_rep_t + dt : 0;
     g_keys.down = down;
-    // Turning the view: Select, or a controller's shoulder buttons (R1 the same way as Select, L1 back).
+    // Turning the view: Select, or L1 / R1 (the FH1's or a controller's; R1 the same way as Select, L1 back).
     static uint32_t s_pad_prev;
     fh1_pad_t pad;
     const uint32_t pb = fh1_pad(0, &pad) ? pad.buttons : 0, pe = pb & ~s_pad_prev;
     s_pad_prev = pb;
-    g_keys.turn = (g_keys.edge & (1u << FH1_KEY_SELECT)) || (pe & FH1_PAD_BTN_R1) ? 1 : (pe & FH1_PAD_BTN_L1) ? -1 : 0;
+    const uint32_t ke = g_keys.edge;
+    g_keys.turn = (ke & (1u << FH1_KEY_SELECT)) || (ke & (1u << FH1_KEY_R1)) || (pe & FH1_PAD_BTN_R1) ? 1
+                : (ke & (1u << FH1_KEY_L1)) || (pe & FH1_PAD_BTN_L1) ? -1 : 0;
 }
 
 int menu_key(void)
 {
     if (g_keys.dir == FART_NE) return FH1_KEY_UP;
     if (g_keys.dir == FART_SW) return FH1_KEY_DOWN;
-    if (key(FH1_KEY_A)) return FH1_KEY_A;
-    if (key(FH1_KEY_B)) return FH1_KEY_B;
+    if (key(FH1_KEY_RED)) return FH1_KEY_RED;
+    if (key(FH1_KEY_YELLOW)) return FH1_KEY_YELLOW;
     return -1;
 }
 
@@ -240,7 +277,7 @@ static screen_t s_dev_next = SCR_QUIT;            // a screen a dev command asks
 // One command: place UNIT C R DIR, act UNIT KIND WHAT TARGET, counter UNIT, target UNIT KIND WHAT C R,
 // gear UNIT WEAPON ARMOUR, ranged UNIT RANGE, cam X Y, xp SLOT N, hp UNIT N, win, lose, log (battle only); info,
 // nosave (anywhere: the save is not written until the game closes); outside a battle: go REALM FASE BATTLE (to
-// its loading screen), won REALM FASE N (battles won in a fase), level HERO N (a roster hero's level), coins N,
+// its loading screen), unlock (a save with everything open), won REALM FASE N (battles won in a fase), level HERO N (a roster hero's level), coins N,
 // give GOODS N (into the bag), inparty HERO 0|1 (in the party or out), screen NAME (title, party, realms, path, shop). False if unknown or not here.
 bool dev_command(const char *line)
 {
@@ -274,7 +311,8 @@ bool dev_command(const char *line)
         return true;
     }
     if (s_screen != SCR_BATTLE) {
-        if (!strcmp(cmd, "won") && sscanf(line, "%*s %d %d %d", &n[0], &n[1], &n[2]) == 3 && n[0] >= 0 &&
+        if (!strcmp(cmd, "unlock")) game_unlock();
+        else if (!strcmp(cmd, "won") && sscanf(line, "%*s %d %d %d", &n[0], &n[1], &n[2]) == 3 && n[0] >= 0 &&
                    n[0] < REALMS && n[1] >= 0 && n[1] < TIERS)
             g_save.won[n[0]][n[1]] = (uint8_t)(n[2] > g_tier_len[n[1]] ? g_tier_len[n[1]] : n[2]);
         else if (!strcmp(cmd, "level") && sscanf(line, "%*s %d %d", &n[0], &n[1]) == 2 && n[0] >= 0 && n[0] < ROSTER) {

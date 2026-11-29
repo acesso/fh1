@@ -34,16 +34,20 @@ crosses each realm's fases and faces its Elemental. The title screen's "Históri
   (Terra), lakes (Água: ice in a cold realm), lava pits (Fogo), winding chasms down into the void (Ar).
 - **The party:** three heroes at first; four once every realm's first fase is cleared. Fase 1's battles take the
   first three of the party (in the roster's order); fases 2 and 3, all four.
-- **The island growing** (when the last realm's fase 1 is cleared, every other one already cleared): after the
-  summary the battle stays. The
-  arena's island rises out of the sea to 24 × 24, its new land in waves from the old shore outward, splashing, the
-  ground shaking ("A ilha desperta..."); a violet portal opens on the new land, eleven steps from the heroes, and
-  a shadow steps out of it (a hero's body all in dark violet, red glints at its eyes: "Uma sombra surge...", "A
-  ilha é minha!"); rune circles of the realm's element round it, and four creatures of the realm's second fase
-  appear on them ("Acabem com eles!"); a golden portal opens by the heroes, the hero left out of the party steps
-  out of it ("NAME: Segurem-se!"), circles of light under each hero, and they vanish into it one by one, the
-  rescuer last; the shadow: "Fujam, por ora...". Dark, then the party screen with all four in the party. A (or
-  Start) skips to the dark.
+- **The island growing** (when the last realm's fase 1 is cleared, every other one already cleared): the heroes
+  cheer, hopping, under "Finalmente vencemos!" until a button is pressed; then the summary, as after any battle; then
+  the battle comes back out of the dark. The ground shakes for 3 s ("O que está acontecendo????"); the arena's island
+  rises out of the sea to 24 × 24, its new land in waves from the old shore outward ("A ilha desperta..."); a violet
+  portal opens on the new land, eleven steps from the heroes, and a shadow steps out of it (a hero's body all in dark
+  violet, red glints at its eyes: "Uma sombra surge...", then a silence); "A ilha é minha!" (3 s, then the screen
+  clear), and it powers up as a spell chained to its third level, perfect (three rises of a violet glow round it,
+  a flash), then calls a creature of each realm, one by one with no words over them, the big ones met in the second fase (Golem de Fogo, Titã de Gelo, Golem, Titã do Vento), each on a
+  circle of its realm's element (their art: the other realms' packs, loaded as the scene starts); "Acabem com
+  eles!". Back on the heroes: "Oh não, estamos perdidos..." (a silence), and the creatures walk at them, stopping a
+  few steps short. A golden portal opens by the heroes, on their side away from the shadow; the hero left out of
+  the party steps out of it ("NAME: Sigam-me!!!") and aside; the heroes walk into it one by one (a fallen one is
+  taken by the light where it lies), the one who came last; dark, then the party screen with all four in the party.
+  Red (or Start) skips to the dark.
 - **Opening:** a fase's first battle is open; winning a battle opens the next. Fase 2 opens once every realm's
   fase 1 is cleared; fase 3 once the realm's own fase 2 is. Realms are independent: any realm can be chosen at any time, and any battle already won (in any
   open fase) can be fought again.
@@ -103,6 +107,26 @@ crosses each realm's fases and faces its Elemental. The title screen's "Históri
 - **Elemental armour** halves the damage of its own element ("Resiste" over the hero).
 - **The target's card** shows the range ("5~6"), "cai" when it surely falls, "cai?" when it may.
 
+## The button lights in battle
+
+Timed by the firmware (SDK 0.12 cues); the windows follow the difficulty, chosen on the title (Fácil, Normal,
+Difícil: spells 1500, 1100 or 800 ms; blows 320, 220 or 150 ms).
+
+- **Spells, cast level by level:** a hero's spell goes up to its caster's top level (1 below level 5, 2 from 5, 3 from
+  10); level k is k lights in a row, each a face button at random, the next lit soon after the last is answered
+  (pressed while lit): a level 3 spell is 1 + 2 + 3 lights. A light missed casts the last level completed, level 0
+  (the weakest) when none was. Each level reached: "Nível N" over the caster, sparks bursting round them and a glow on
+  the ground in the spell's colour, wider and brighter at each, its particles growing round them. Level L of a top
+  level T has (L + 1) / (T + 1) of the full spell's power, and the top adds a quarter ("Bônus!", "Perfeito!"). **PM:**
+  the same share of the spell's cost, rounded up, paid when it is cast (Fogo, 4 PM, at a top level of 3: 1, 2, 3 or
+  4); the spell list shows the range ("1-4PM"), level 0's is needed to cast, and the levels stop at what the PM pays
+  for. On a board without lights the colour is named above the caster.
+- **A critical (heroes from level 5):** a light comes on as a sword strikes; pressed in time, the blow does half again
+  ("Crítico!").
+- **Defence (heroes from level 5):** a light comes on as a creature's bite lands; pressed in time, half the harm
+  ("Defesa!").
+- Criticals and defence have no sign on screen besides the light, and only where there are lights.
+
 ## Gear and the shop
 
 | Level | Swords (Paladino) | Blades (Ninja) | Bows (Arqueiro) | Staffs (Mago) | Price |
@@ -153,12 +177,12 @@ stag), once, and lies still, its colour draining to a dim grey in under a second
 - **Eight facings:** the heroes turn an eighth at a time, turn with the map when it spins, and face a target off
   the map's lines (an arrow or a spell sent askew).
 - **The shop** is on the party screen (Loja, beside Pronto); a battle's end goes back to the party.
-- **The heroes' showcase** (a secret: the Konami code on the title, Up Up Down Down Left Right Left Right B A):
+- **The heroes' showcase** (a secret: the Konami code on the title, Up Up Down Down Left Right Left Right yellow red):
   a random realm and map with a flat stage, the four heroes side by side facing four of its creatures. In turn,
   each hero steps two cells up to its creature and shows every skill it has (its attack, then each spell its class
   knows; the creatures take no damage, but every effect and number plays), takes one hit and kneels, is revived
   with an Elixir by the hero beside it, cheers and steps back into line. Then "Vitória!" and back to the title. No
-  save, no summary; the menu (B, Start) continues, goes back to the title or quits. The stage has the portal pack's
+  save, no summary; the menu (yellow, Start) continues, goes back to the title or quits. The stage has the portal pack's
   props: a portal behind the creatures between two broken pillars and a campfire past each end of the heroes'
   row. The portal is the engine's (`portal.h`): its frame is scenery (`prop.portal.frame`), its vortex whirls in
   the realm's colour (its light on the frame too), opens from its middle as the show starts and closes into it at
@@ -192,7 +216,7 @@ stag), once, and lies still, its colour draining to a dim grey in under a second
   scenery: fire charcoal to flame gold over red rock, water navy to ice, earth umber to sandstone over grass and
   dirt, air ochre to pale gold.
 - **Menus:** the chosen line waves, a letter at a time, once a second (its note on the right stays still). In a
-  hero's menu the west face button (Square, X on an Xbox pad, Y on the FH1) goes straight to Esperar.
+  hero's menu the west face button (Square, X on an Xbox pad, green on the FH1) goes straight to Esperar.
 - **Button icons** in the hints are player 1's controller's (SDK 0.8's `fh1_px_key`), and change with it.
 - **Per user:** the progress is player 1's user's. When another user takes player 1's controller over, the game
   loads theirs and goes to the party screen ("Progresso de Avi"); a battle under way is left unsaved.
@@ -226,7 +250,8 @@ kind.
   screen), `go REALM FASE BATTLE` (straight to its loading screen; realms 0 Fogo, 1 Água, 2 Terra, 3 Ar; fases and
   battles from 0), `test REALM` (the test field in a realm's colours), `show` (the heroes' showcase); a battle under way is
   left.
-- **Outside a battle:** `won REALM FASE N`, `level HERO N`, `inparty HERO 0|1`, `coins N`, `give GOODS N`,
+- **Outside a battle:** `unlock` (a save with everything open: the four heroes at level 10 in the party, every realm's
+  first two fases won, coins; for player 1's user), `won REALM FASE N`, `level HERO N`, `inparty HERO 0|1`, `coins N`, `give GOODS N`,
   `screen title|party|realms|path|shop`.
 - **In a battle:** `place`, `act`, `counter`, `guard HERO` (holds its ground), `target`, `gear`, `ranged`, `cam`, `xp`, `hp`, `win`, `lose`, `log`;
   `turn 1|-1` (as Select does), `view 0..3` (at once), `turnstyle 0|1` (spinning, narrowing), `cutaway 0|1`; `obj C
@@ -239,15 +264,23 @@ kind.
   in now); `relayer` (the layer built again from scratch), `checklayer` (the layer against a fresh build: "check:
   layer ok"), `bench` (what turns, the ripple and scenery changes cost, to the log).
 
+**The tests** (the Konami code on the title: Up Up Down Down Left Right Left Right yellow red): Desbloquear tudo
+(`unlock`), Batalha rápida (Fogo, the third fase's first battle), Campo de testes, Mostra dos heróis, and Último
+golpe: every realm's first fase won but Fogo's last battle, three heroes in the party, that battle with its other
+creatures down, the Rei Slime at 1 PV and a hero beside it on the heroes' turn: one blow, and the island scene
+follows. Último golpe turns saving off until the game closes: nothing of it is kept.
+
 **The test field** (`battle_test`, "Campo de Testes"): 14 × 14, heights 0 to 6 (a stair up to a tower), a channel
 of water, a yard, rocks, plants and stumps, a still floating slab and two groups of bobbing ones; three heroes,
 two of the realm's creatures and its Alpha waiting off the field.
 
 **The suite:** `host/suite.sh [--device] [GROUP...]` runs the scripts in `host/tests/` (views, water, scenery,
-float, facing, cutaway, effects, fx, spells, overlays, boss, colors, summary, party4, show, grow, stress) and the older ones (regress), in sets (quick, the default;
+float, facing, cutaway, effects, fx, spells, chain, overlays, boss, colors, summary, party4, show, grow, lasthit, stress) and the older ones (regress), in sets (quick, the default;
 engine, game, all), and fails on writes outside the frame, commands not taken, layers that differ from a full
 build, checks that never reported, and crashes. Screenshots and a contact sheet per group: `host/out/suite/GROUP/`.
-`--device` runs them on the FH1 (`FH1_CODE`).
+`--device` runs them on the FH1 (`FH1_CODE`). On the PC the lights are timed as the firmware does and a script answers
+them with `cues N` (the next N hit a third of the way into their window, then missed; -1 all hit): the chain group
+(a spell cast level by level) runs on the PC only.
 
 **Older host scripts:** `host/realms.script` (the screens and a battle per realm), `host/effects.script`
 (elemental weapons, falling over), `host/elemental.script` (an Elemental's aura and blast), `host/resist.script`

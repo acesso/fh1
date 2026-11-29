@@ -1,6 +1,6 @@
 // Teste de tela: the screen's picture and speed, on any FH1 board (tools/fh1bench.py runs it from a computer).
 //
-// Patterns (A: the next one, B: the one before, Start or Menu: leave):
+// Patterns (red: the next one, yellow: the one before, Start or Menu: leave):
 //   card    the test card, still: colour bars, four ramps (red, green, blue, grey: banding or missing bits show),
 //           1-pixel lines and a checker (a shifted or dropped bit shows there), a border on the screen's edge
 //   motion  every pixel changes every frame (diagonal stripes sliding): the worst case for every link
@@ -182,8 +182,8 @@ static int frame(uint16_t *px, int w, int h, uint32_t dt, void *user)
     const uint32_t edge = keys & ~s_keys_prev;
     s_keys_prev = keys;
     if (edge & ((1u << FH1_KEY_START) | (1u << FH1_KEY_MENU))) return FH1_FRAME_END;
-    if (edge & (1u << FH1_KEY_A)) set_mode(s_mode + 1), s_bench = -1;
-    if (edge & (1u << FH1_KEY_B)) set_mode(s_mode - 1), s_bench = -1;
+    if (edge & (1u << FH1_KEY_RED)) set_mode(s_mode + 1), s_bench = -1;
+    if (edge & (1u << FH1_KEY_YELLOW)) set_mode(s_mode - 1), s_bench = -1;
 
     const uint32_t t0 = fh1_millis();
     const uint32_t f = s_t / 16;     // motion by time (the same speed at any frame rate)

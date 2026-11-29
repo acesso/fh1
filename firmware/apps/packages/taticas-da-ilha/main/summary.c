@@ -221,6 +221,6 @@ void summary_draw(const ui_t *u, uint32_t t)
 
     // The key's hint in the top corner (the heroes' rows reach the bottom).
     if (t >= summary_length()) {
-        if ((t / 400) % 2) ui_hints(u, u->w - 16 - ui_hints_width("{A} equipe"), y0 + 8, "{A} equipe", 0xf0f0f0);
-    } else ui_hints(u, u->w - 16 - ui_hints_width("{A} pular"), y0 + 8, "{A} pular", 0x8a96b0);
+        if ((t / 400) % 2) ui_hints(u, u->w - 16 - ui_hints_width("{RED} equipe"), y0 + 8, "{RED} equipe", 0xf0f0f0);
+    } else ui_hints(u, u->w - 16 - ui_hints_width("{RED} pular"), y0 + 8, "{RED} pular", 0x8a96b0);
 }

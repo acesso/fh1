@@ -15,7 +15,8 @@
 // Ground kinds; roads and rivers pick their piece from their neighbours (autotile), a bridge is a road over a river.
 enum { G_GRASS, G_DIRT, G_WHEAT, G_CORN, G_ROAD, G_RIVER, G_BRIDGE };
 // Things on a cell (one at most).
-enum { O_NONE, O_TUFT, O_TREE, O_STONE, O_HOUSE, O_SMITH, O_MILL, O_WALL, O_TOWER, O_STAIR };
+enum { O_NONE, O_TUFT, O_TREE, O_STONE, O_HOUSE, O_SMITH, O_MILL, O_WALL, O_TOWER, O_STAIR, O_FIRE,   // O_FIRE: a camp fire (ovar: 0 wood, 1 stones)
+       O_TENT };                     // a sleeping tent (ovar: its opening's side, bits 0-1; its cloth, 2-3, as a roof's)
 // Cell flags.
 enum {
     F_TOWN = 1,                      // part of the village: nobody may change it (the player builds elsewhere)
@@ -73,7 +74,12 @@ typedef struct {
     uint16_t keep;                   // a castle's 2 x 2 keep
     uint16_t pal_key[4], pal[8][4];  // buildings' colours: the reference (walls light, dark; roof light, dark), and
     bool pal_ok;                     // each walls (wood, white) x roof (blue, green, red, wood)
-    int8_t part_pal[6];              // the palette of each part thing_parts gave last (-1: none)
+    int8_t part_pal[6];              // the palette of each part thing_parts gave last (-1: none; 16: by sides, below)
+    // A 2 x 2 building of four parents in any colours (a big house, a pavilion): each side on screen (N, E, S, W)
+    // drawn in its own reference colours (side_key, four each), swapped for its parent's (side_to, set by the
+    // building's parts as they are given).
+    uint16_t side_key[16], side_to[16];
+    bool side_ok;
     flag_t flag;                     // the flag on towers that stand on walls (the engine's flag.h)
     uint16_t flag_col[4][2];         // in the towers' colours
     uint32_t t;
@@ -110,13 +116,16 @@ bool world_set(world_t *w, int c, int r, int ground, int var, int obj, int ovar,
 // wooden houses), of any shape and size: those already joined keep their joins. Each cell changed is recorded as
 // world_set does.
 void world_merge(world_t *w, int c, int r);
-// A 2 x 2 keep of castle walls / a 2 x 2 house of one kind there?
+// A 2 x 2 keep of castle walls / a 2 x 2 house (four houses in any colours) there?
 bool world_is_keep(world_t *w, int c, int r);
 bool world_is_big(world_t *w, int c, int r);
+// Four tents in a square (not part of a bigger block of tents): a pavilion, walked into from any side. Its cells in
+// gc, gr (when not NULL).
+bool world_big_tent(world_t *w, int c, int r, int *gc, int *gr);
 // A building one can go into: what it is, its floors, its colours (a house's walls and roof), its cells and how they
 // join (each one's joined sides: N 1, E 2, S 4, W 8), and whether it is of one piece (a 2 x 2 house, a keep: one
 // hall inside).
-enum { B_HOUSE, B_SMITHY, B_BIG, B_KEEP };
+enum { B_HOUSE, B_SMITHY, B_BIG, B_KEEP, B_TENT };       // B_TENT: a pavilion (no door: walked into and out of)
 typedef struct {
     int kind, floors, walls, roof, n;
     int16_t c[GROUP_MAX], r[GROUP_MAX];

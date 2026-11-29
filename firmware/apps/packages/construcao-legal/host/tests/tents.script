@@ -1,0 +1,90 @@
+# Tents and colours: four houses of four colours in a square make one 2 x 2 house, each side its parent's colours;
+# four tents of four cloths make a pavilion; a tent of its own beside them. At night, facing the tent, red sleeps in
+# it (alone: the night goes by). Outside build mode a step onto the pavilion goes in; inside, its east side (the
+# forest beside it) is a wall and a step off its south side goes out; in again from the north, out by the north.
+tp 12 40
+wait 5
+key X
+tool house
+hold UP+RIGHT 2
+key A
+wait 25
+key R1
+tp 13 40
+hold UP+RIGHT 2
+key A
+wait 25
+key R1
+key R1
+key R1
+key R1
+tp 12 39
+hold UP+RIGHT 2
+key A
+wait 25
+key R1
+tp 13 39
+hold UP+RIGHT 2
+wait 3
+shot t00-big-ghost
+key A
+wait 25
+shot t01-big
+tool tent
+tp 20 40
+hold UP+RIGHT 2
+wait 3
+shot t02-tent-ghost
+key A
+wait 25
+key R1
+tp 21 40
+hold UP+RIGHT 2
+key A
+wait 25
+key R1
+tp 20 39
+hold UP+RIGHT 2
+key A
+wait 25
+key R1
+tp 21 39
+hold UP+RIGHT 2
+wait 3
+shot t03-pavilion-ghost
+key A
+wait 25
+key R1
+tp 16 40
+hold UP+RIGHT 2
+key A
+wait 25
+key X
+hora 21
+tp 16 40
+hold UP+RIGHT 2
+wait 3
+shot t04-tent-night
+key A
+wait 10
+shot t05-asleep
+wait 160
+shot t06-morning
+tp 19 39
+hold DOWN+RIGHT 12
+wait 3
+shot t07-in-pavilion
+hold RIGHT 70
+wait 3
+shot t08-east-wall
+hold DOWN 40
+wait 3
+shot t08b-out-south
+tp 21 37
+hold DOWN+LEFT 40
+wait 3
+shot t09-in-from-north
+hold UP 60
+wait 3
+shot t10-out-north
+log

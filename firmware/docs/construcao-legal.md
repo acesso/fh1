@@ -8,7 +8,7 @@ village on the way, and builds his own place outside it, alone or with friends.
 
 The start menu, over the world: **Meu mundo** (the player's own world: each user of the FH1 has theirs, kept with
 their data), **Mundos de amigos** (the worlds friends are playing on the same network now, "Mundo de NAME" with
-its players and seats, looked for again every 2 s; A joins one, B goes back) and **Sair**.
+its players and seats, looked for again every 2 s; red joins one, yellow goes back) and **Sair**.
 
 ## Friends in one world
 
@@ -28,7 +28,7 @@ the owner's data. A guest's FH1 keeps nothing of it (back home, its own world is
   their own way (Select / R1 / L1 turn only theirs) and has their own camera; they see the others wherever they
   are on screen, and inside a building the others in the same rooms (in by the same door, in the same view, on the
   same floor). Nothing solid is built on anyone.
-- **A guest leaving:** Start (or Menu) asks "Voltar ao seu mundo?": A leaves, B stays. Their player waits
+- **A guest leaving:** Start (or Menu) asks "Voltar ao seu mundo?": red leaves, yellow stays. Their player waits
   meanwhile. When the owner leaves, or their FH1 is gone for 3 s, guests are told and go back to the start menu.
   The owner's own menu (Start) pauses only them; the others play on.
 - **What goes over the network** (about 30 times a second, at most 1 KB, the newest winning): each player (place,
@@ -48,7 +48,7 @@ view turning, menus, and friends coming and going. Without the pool the game is 
 
 ## Playing
 
-- **Walking:** the D-pad walks him in eight directions; B held runs. A diagonal (two keys together) walks along the
+- **Walking:** the D-pad walks him in eight directions; yellow held runs. A diagonal (two keys together) walks along the
   map's rows and columns (24 across for 14 down), so he goes straight along a road. Water blocks him; a bridge
   carries him over the river. A building blocks the middle of its cell only, leaving a lane round it, so he walks
   between two that stand side by side; trees and stones fill nearly all theirs, so a forest stays shut. He slides
@@ -56,25 +56,29 @@ view turning, menus, and friends coming and going. Without the pool the game is 
   castle wall take him up onto its walkway (a wall of one level, nothing on it), he walks along joined walls and
   over their gates, but cannot step off a wall's edge; he comes down by the stairs (each step of his within a few
   pixels of how high he is: `world_height` in `main/world.c`).
-- **Building:** X switches build mode. The cell he faces is the target, outlined green where he may and red where he
+- **Building:** blue switches build mode. The cell he faces is the target, outlined green where he may and red where he
   may not. The bar at the bottom has a slot per tool with its picture: road, house, blacksmith, mill, castle wall,
-  tower, stairs, tree, field, remove (a red cross). Y picks the next tool; L1 / R1 on a controller pick its variant:
+  tower, stairs, tree, field, camp fire, tent, remove (a red cross), as wide as fit on the screen. Green picks the next tool; L1 / R1 (the FH1's or a controller's) pick its variant:
   a house's walls (wood or white) and roof (blue, green, red, wood) — eight —, the blacksmith's and the mill's roof,
-  a wall plain, with a window or a gate, a tower's style (nine) and colour (four), the tree's kind, wheat or corn. A
+  a wall plain, with a window or a gate, a tower's style (nine) and colour (four), the tree's kind, wheat or corn, the
+  camp fire's wood or stones, the tent's cloth (blue, green, red, orange). A
   slot shows its tool's chosen variant and, with up to eight, a dot per variant; the chosen tool is framed in
   yellow, its name and variant under the slots ("Casa branca, azul", "3/8"). What it would make shows at the target,
   see-through: the ground as it would join its neighbours (its top face only), the building turned as it would
   stand, the mill with its sails; faded red where it may not go. A uses it: he swings the hammer and the change
-  comes with a puff of dust. Held, A builds on (each cell once): his facing stays as it was when A went down (so the
+  comes with a puff of dust. Held, red builds on (each cell once): his facing stays as it was when red went down (so the
   target keeps its place beside him), he walks along one map axis only (the first he moves on, kept to the middle of
   his row, whatever diagonal the D-pad gives), and each new cell the target reaches is built in turn: a road ahead
   of him as he walks, or a row beside him. He builds on clean grass (a tuft is cleared), never in the village; a
   building turns its door toward him (a mill its sails), and Select (or R2 / L2) turns it a quarter further each
   press (kept for the next ones); roads join their neighbours; buildings join too, each part keeping its colours and
   the parts already built keeping their joins, into any shape and size (a long house, an L, a U, a 3 x 3 block of
-  parallel rows...); a smithy joins wooden houses (a mill does not join); four houses of one kind in a square, and
-  nothing more joined, make one bigger house instead, and a house built on it again adds an upper storey on its
-  middle; four castle walls in a square (not part of a bigger block) make a keep, and a tower built on it stands on
+  parallel rows...); a smithy joins wooden houses (a mill does not join); four houses in a square, in any colours, and
+  nothing more joined, make one bigger house instead, each side of it (its roof and the wall under it) in the colours
+  of one of the four, going round the square: north the north-east house's, east the south-east's, south the
+  south-west's, west the north-west's; a house built on it again adds an upper storey on its middle, its sides
+  coloured the same way; four tents in a square (not part of a bigger block of tents) make a pavilion, its sides the
+  tents' cloths the same way; four castle walls in a square (not part of a bigger block) make a keep, and a tower built on it stands on
   its middle; stairs go on clean grass against a wall of one level, climbing toward it (the one ahead of him first);
   he builds standing on the ground; a castle grows from a 4 x 4 block of walls (its floor): walls stacked on its
   middle 2 x 2 make a keep on the floor, and a tower on the keep's middle tops it (three levels; the small one is a
@@ -87,8 +91,13 @@ view turning, menus, and friends coming and going. Without the pool the game is 
   gate, a gatehouse), and a level on top joins only the neighbours that reach as high; fields go in rows. Remove
   cuts a tree or clears a stone anywhere outside the village, and takes back only what he built, the top level of a
   stack first (a keep's tower, a big house's storey; a gate leaves its road). A refusal says "aqui não".
+- **Tents:** a tent stands on its own cell, its opening toward him, and cannot be gone into: at night, facing it,
+  red sleeps in it (he goes in, out of sight; yellow or a step gets up). A pavilion (four tents in a square) has no
+  door: outside build mode, a step onto it from any side takes him in at once, just inside that side, along it where
+  he was; inside, one room of the cloth of the tent he stepped onto, trodden grass, a bed and a carpet; a step off
+  any of its sides takes him out beside the pavilion there, facing away from it.
 - **Inside:** facing any cell of a house, a smithy, a 2 x 2 house or a keep, from any side, outside build mode
-  (facing a corner: either cell beside it), "{A} entrar" shows; A goes in. Inside, the building seen from above
+  (facing a corner: either cell beside it), "{RED} entrar" shows; red goes in. Inside, the building seen from above
   (the engine's `interior.h`), laid out as it stood on screen going in: a room for each of its cells (at most 4 x 4
   round the one he went in by), in the same places, with a doorway wherever two cells join (an L of three houses:
   three rooms in an L); a 2 x 2 house and a keep are one hall. The view follows him when the floor is larger than
@@ -99,13 +108,31 @@ view turning, menus, and friends coming and going. Without the pool the game is 
   barrels), the others a bedroom, a kitchen and a store by turns. Stairs in the entry room's back corners go up and
   down between floors (a 2 x 2 house with its storey and a keep with its tower have two: upstairs one room, a
   bedroom). The pictures are the medieval interior pack's (`in.*` in `art.json`).
+- **The button lights** while building (SDK 0.12): red, the button that builds, lit while the tool may act on the
+  target, and blinking when a press is refused; L1 and R1 lit while the tool has variants. Outside build mode each
+  button lights while held.
 - **The camera** follows him; what stands in front of him (a house, a tree) is cut away round him, half
-  see-through. Outside build mode Select (or R1 on a controller) turns the view a quarter clockwise, L1 back, in a
+  see-through. Outside build mode Select (or R1) turns the view a quarter clockwise, L1 back, in a
   third of a second (the engine's `viewturn.h`: the old view turns away like a cube's face as the new one turns in;
   presses during a turn follow it); he keeps facing the same way in the world, and the D-pad stays the screen's.
 - **Start** (or Menu) opens the menu: continue, show the frame time (and the slowest of the last 2 s) and his cell,
   back to the start menu. In his own world, his place, facing and the view (`"lugar"`) and the world's changes
   (`"mundo"`: every eighth change, everyone's, and on leaving) are kept between visits.
+
+## Day and night
+
+- **The clock:** five minutes of day, five of night, the light going and coming back over 20 s; a small round clock
+  in the corner. The world's owner keeps the time (saved with the world, `relogio`) and sends it to friends.
+- **Night** is never dark: the world darker and bluer (the engine's `fx_night`), the windows of houses, smithies,
+  towers and castle walls with windows glowing, camp fires flickering with sparks rising (`fx_glow_draw`). Inside it
+  is always light; fireplaces and the forge's oven glow at night.
+- **The camp fire** (Fogueira, of wood or of stones) is a thing to build; it glows only at night.
+- **Sleeping:** beside a bed at night (a pavilion's too), or facing a tent of its own, red goes to bed (yellow or a step gets up). With everyone in the world asleep
+  the rest of the night goes by: the screen fades out, the clock's hands run to the morning, it fades in ("Bom
+  dia!"). With friends, everyone has to be asleep.
+- **The button lights:** red lights where red does something (a door ahead, a bed or a tent at night), yellow while asleep,
+  red and yellow on a friend's "back to your world?"; building, as below.
+- **Development:** `hora H` (0-24) sets the time of day.
 
 ## The world
 
@@ -163,8 +190,10 @@ its top face's centre; the ground is drawn first, then what stands on it, back t
   along its world row if it joins that way, else down its column, alone across its door's way; which of its sides
   along the ridge join; across, a parallel row whose roof meets its own in a valley, or a wing whose roof crosses
   onto it), `c<way><along><across lo><across hi>`; then a door (on the building's front cell) or windows on its
-  walls seen (`dS`, `dE`, `wS`, `wE`) and a smithy's chimney (smoke from its top). A 2 x 2 house of one kind is
-  drawn whole by its front cell (`big0`, `big1` with its upper storey), and so is a keep (`keep`, a tower from the
+  walls seen (`dS`, `dE`, `wS`, `wE`) and a smithy's chimney (smoke from its top). A 2 x 2 house is
+  drawn whole by its front cell (`big0`, `big1` with its upper storey), each of its four sides in reference colours
+  of its own (`pal.big`: N, E, S, W on screen, four colours each), swapped for the house that side stands for; a
+  pavilion the same way (`btent`); a tent alone is `tent<0..3>`, its opening toward N, E, S or W on screen; and so is a keep (`keep`, a tower from the
   pack on its middle). Each piece is drawn once, in reference colours; the engine swaps the walls' and the roof's
   four colours for a cell's own as it draws (`fart_map`, the palettes `pal.*` in the pack), so the pack holds one
   piece per shape, not one per colour.
@@ -200,18 +229,19 @@ its top face's centre; the ground is drawn first, then what stands on it, back t
 `make -C host` builds the game on the PC; `host/host host/tests/explore.script OUTDIR` walks the world and saves
 screenshots (script lines: `key` (L1, R1, L2, R2 too: a controller's shoulder buttons), `hold KEY[+KEY] FRAMES`,
 `wait`, `shot`, and the game's commands `tp U V`, which puts him at a cell, `view N`, which turns the view to N,
-`tool NAME` (road, house, smithy, mill, wall, tower, stair, tree, field, remove), which picks a build tool, `enter`,
+`tool NAME` (road, house, smithy, mill, wall, tower, stair, tree, field, fire, tent, remove), which picks a build tool, `enter`,
 `leave` and `floor N` (inside a building), `info`, and `log`, his place, his target and the changes kept; the
 game starts in the player's own world on the PC); `host/tests/friends.script` brings a friend in (`guest on|off`,
 their keys `gkey KEY` and `ghold KEY[+KEY] FRAMES`): they walk off, build, both go into one house, the friend
 leaves, and `net close` goes back to the start menu;
 `host/tests/build.script` builds with every tool, picks variants, and removes; `host/tests/hold.script` builds on
-with A held; `host/tests/ghost.script` shows the ghost, turned; `host/tests/between.script` walks between two
+with red held; `host/tests/ghost.script` shows the ghost, turned; `host/tests/between.script` walks between two
 houses; `host/tests/castle.script` builds walls with a corner, a gate and a tower; `host/tests/merge.script` joins
 houses into a pair, an L and a square, of any colours, and removes a piece; `host/tests/stack.script` stacks walls
 and towers and puts a gate across the road; `host/tests/view.script` turns the view; `host/tests/big.script` builds
 a 3 x 3 block, a U, a big house with its storey and a keep with its tower; `host/tests/castle4.script` a castle of
-three levels; `host/tests/stairs.script` climbs a wall and walks along it; `host/tests/interior.script` goes into a
+three levels; `host/tests/stairs.script` climbs a wall and walks along it; `host/tests/tents.script` builds a 2 x 2 house of four
+colours, a pavilion and a tent, sleeps in the tent at night, and walks into the pavilion and out of it; `host/tests/interior.script` goes into a
 house, an L of three houses from its side (and turns the view, a shot half way through), a 2 x 2 house, a smithy
 and a keep. On the FH1 the same commands come from the console, and `net host`, `net find`, `net join N` and
 `net close` drive the start menu (two units: one hosts, the other finds and joins); `netlog` logs every 2 s the

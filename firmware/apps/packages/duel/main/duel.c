@@ -188,9 +188,9 @@ static intent_t read_player(int i, uint32_t now)
         if (fh1_input_is_down(FH1_KEY_RIGHT)) p.buttons |= FH1_PAD_BTN_RIGHT;
         if (fh1_input_is_down(FH1_KEY_UP)) p.buttons |= FH1_PAD_BTN_UP;
         if (fh1_input_is_down(FH1_KEY_DOWN)) p.buttons |= FH1_PAD_BTN_DOWN;
-        if (fh1_input_is_down(FH1_KEY_A)) p.buttons |= FH1_PAD_BTN_A;
-        if (fh1_input_is_down(FH1_KEY_X)) p.buttons |= FH1_PAD_BTN_L1;
-        if (fh1_input_is_down(FH1_KEY_Y)) p.buttons |= FH1_PAD_BTN_B;
+        if (fh1_input_is_down(FH1_KEY_RED)) p.buttons |= FH1_PAD_BTN_A;
+        if (fh1_input_is_down(FH1_KEY_BLUE)) p.buttons |= FH1_PAD_BTN_L1;
+        if (fh1_input_is_down(FH1_KEY_GREEN)) p.buttons |= FH1_PAD_BTN_B;
         if (fh1_input_is_down(FH1_KEY_START)) p.buttons |= FH1_PAD_BTN_START;
     } else if (!have) {
         return in;
@@ -593,8 +593,8 @@ static void draw_intro(uint32_t now)
             lines[n++] = "Botão de baixo: golpe";
             lines[n++] = "Ombro: defesa. Direita: esquiva";
         } else {
-            lines[n++] = "Cima/Baixo: altura. A: golpe";
-            lines[n++] = "X: defesa. Y: esquiva";
+            lines[n++] = "Cima/Baixo: altura. Vermelho: golpe";
+            lines[n++] = "Azul: defesa. Verde: esquiva";
         }
         for (int k = 0; k < n; k++, y += 9) fh1_canvas_text(s_canvas, 20, y, lines[k], 0xb8c0cc);
         y += 4;
@@ -611,7 +611,7 @@ static void play(uint32_t now)
     const uint32_t in_state = now - s_state_at;
     intent_t in[2];
     for (int i = 0; i < 2; i++) in[i] = s_f[i].cpu ? read_cpu(now) : read_player(i, now);
-    if (fh1_input_is_down(FH1_KEY_START) || fh1_input_is_down(FH1_KEY_A)) in[0].start = true;   // the FH1's own keys too
+    if (fh1_input_is_down(FH1_KEY_START) || fh1_input_is_down(FH1_KEY_RED)) in[0].start = true;   // the FH1's own keys too
     switch (s_state) {
     case ST_INTRO:
         if (in_state > 600 && (in[0].start || in[1].start)) {
@@ -828,9 +828,9 @@ static uint32_t menu_keys(void)
     }
     if (fh1_input_is_down(FH1_KEY_UP)) k |= MK_UP;
     if (fh1_input_is_down(FH1_KEY_DOWN)) k |= MK_DOWN;
-    if (fh1_input_is_down(FH1_KEY_A) || fh1_input_is_down(FH1_KEY_START)) k |= MK_OK;
-    if (fh1_input_is_down(FH1_KEY_B)) k |= MK_BACK;
-    if (fh1_input_is_down(FH1_KEY_Y)) k |= MK_NET;
+    if (fh1_input_is_down(FH1_KEY_RED) || fh1_input_is_down(FH1_KEY_START)) k |= MK_OK;
+    if (fh1_input_is_down(FH1_KEY_YELLOW)) k |= MK_BACK;
+    if (fh1_input_is_down(FH1_KEY_GREEN)) k |= MK_NET;
     const uint32_t edge = k & ~s_keys_prev;
     s_keys_prev = k;
     return edge;
@@ -1020,7 +1020,7 @@ static void frame(void *user)
             set_mode(MODE_WAIT);
             return;
         }
-        if (s_state == ST_INTRO && (keys & MK_NET)) {            // Y: the network menu, or out of the network game
+        if (s_state == ST_INTRO && (keys & MK_NET)) {            // green: the network menu, or out of the network game
             if (hosting()) net_stop();
             else set_mode(MODE_MENU);
             return;
@@ -1033,7 +1033,7 @@ static void frame(void *user)
 
 // The FH1's own keys go to the game (player 1 without a controller); B leaves (the window closes), except in the
 // network screens and as a guest (there it is the game's: back, or player 2's bottom button).
-static bool on_key(fh1_win_t *win, int key, void *user) { return key != FH1_KEY_B || s_mode != MODE_LOCAL; }
+static bool on_key(fh1_win_t *win, int key, void *user) { return key != FH1_KEY_YELLOW || s_mode != MODE_LOCAL; }
 
 static void on_close(fh1_win_t *win, void *user)
 {

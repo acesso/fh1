@@ -22,10 +22,10 @@ It needs SDK 0.10.
 | Key | Action |
 |---|---|
 | D-pad, or the left stick | Walk and turn |
-| A | Fire, and choose in menus |
-| B | Use and open, and go back in menus |
-| X | Run |
-| Y | Next weapon |
+| Red | Fire, and choose in menus |
+| Yellow | Use and open, and go back in menus |
+| Blue | Run |
+| Green | Next weapon |
 | L1 / R1 | Strafe |
 | Start | Doom's menu |
 | Select | The map |
@@ -66,15 +66,20 @@ It needs SDK 0.10.
 **Speed:** Freedoom's demos timed (`timedemo DEMO 2000`: the first 2000 tics as fast as they draw;
 `tools/fh1doombench.py`). Normal play is capped by the game's 35 tics a second.
 
-| Demo | Guition (WAD on the SD card) | Radio unit (WAD over Wi-Fi) |
+| Demo | FH1 (WAD on the SD card) | Guition (WAD on the SD card) |
 |---|---|---|
-| demo1 | 31 fps | 28 fps |
-| demo2 | 34 fps | 21–22 fps |
-| demo3 | 14 fps | under 1 fps after demo2; 12 fps from a fresh start |
-| demo4 | 32 fps | — |
+| demo1 | 43 fps | 31 fps |
+| demo2 | 51 fps | 34 fps |
+| demo3 | 26 fps | 14 fps |
+| demo4 | 50 fps | 32 fps |
+
+The FH1 draws a third fewer pixels (320 x 240, its panel fed only what changed; the Guition's 320 x 320 picture is
+refreshed whole from PSRAM 38 times a second, which takes memory time from the game). On the FH1 a frame of demo1:
+13 ms drawing the view (walls 9, floors 2, sprites 1.4), 3 ms of game tics; the lowest free memory while it ran,
+60 KB internal RAM and 383 KB PSRAM.
 
 demo3's map is the largest: its level takes 1.4 MB, which leaves the cache too little for its walls, so textures
-are built again every frame; over Wi-Fi each one is fetched again too (35 MB in 2000 tics). A frame of demo1 on
+are built again every frame (over Wi-Fi each one is fetched again too). A frame of demo1 on
 the Guition:
 
 | Part | ms a frame |

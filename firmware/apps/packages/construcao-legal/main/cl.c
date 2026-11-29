@@ -25,7 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define KEYS (FH1_KEY_MENU + 1)
+#define KEYS (FH1_KEY_R1 + 1)
 #define WALK 70.0f                   // pixels a second on screen
 #define RUN 130.0f
 #define NP FH1_NET_PLAYERS           // players in a world, its owner's included (the owner is player 0)
@@ -47,15 +47,24 @@ enum { MODE_START, MODE_FIND, MODE_OWN, MODE_GUEST };
 static int s_mode = MODE_START;
 static int s_me;                     // the player this FH1 is (0 in its own world; its seat in a friend's)
 static uint32_t s_catchup_until;     // a guest just came: the whole list of changes goes round quickly till then
+// The time of day (see "Day and night" below).
+#define DAY_MS (5 * 60 * 1000)
+#define CYCLE_MS (2 * DAY_MS)
+#define DUSK_MS 20000
+#define SKIP_OUT 900                 // sleeping through: the fade out, the hands running, the fade in
+#define SKIP_RUN 1400
+#define SKIP_MS (SKIP_OUT + SKIP_RUN + SKIP_OUT)
+static uint32_t s_clock;             // ms into the day: 0 the morning (6:00), DAY_MS the evening (18:00)
+static uint32_t s_skip, s_skip_from; // ms into a sleep through (0: none), the clock when it began
 
-enum { T_ROAD, T_HOUSE, T_SMITH, T_MILL, T_WALL, T_TOWER, T_STAIR, T_TREE, T_FIELD, T_REMOVE };
-// The tools (Y: the next), each with its variants (L1 / R1): a house's roof and walls, the
+enum { T_ROAD, T_HOUSE, T_SMITH, T_MILL, T_WALL, T_TOWER, T_STAIR, T_TREE, T_FIELD, T_REMOVE, T_FIRE, T_TENT };
+// The tools (green: the next), each with its variants (L1 / R1): a house's roof and walls, the
 // smithy's and the mill's roof, a castle wall plain, with a window or a gate, a tower's style and colour, the tree's
 // kind, wheat or corn. The bar shows each tool's chosen variant.
 static const struct { const char *name; uint8_t kind, n; } s_tools[] = {
     { "Estrada", T_ROAD, 1 }, { "Casa", T_HOUSE, 8 }, { "Ferreiro", T_SMITH, 4 }, { "Moinho", T_MILL, 4 },
     { "Muralha", T_WALL, 3 }, { "Torre", T_TOWER, 36 }, { "Escada", T_STAIR, 1 }, { "Árvore", T_TREE, 4 },
-    { "Plantação", T_FIELD, 2 },
+    { "Plantação", T_FIELD, 2 }, { "Fogueira", T_FIRE, 2 }, { "Barraca", T_TENT, 4 },
     { "Remover", T_REMOVE, 1 },
 };
 #define TOOLS ((int)(sizeof(s_tools) / sizeof(s_tools[0])))
@@ -79,6 +88,7 @@ typedef struct {
     uint32_t refuse_t;               // "can't" shown until then
     uint32_t down, edge, pad, pad_edge;   // their keys (FH1_KEY_*) and controller buttons, now and pressed
     bool asking;                     // a guest's question "back to your world?" open (the owner's FH1 mirrors it)
+    bool sleeping;                   // in bed or in a tent at night, waiting for the others (all asleep: the night is skipped)
     // Inside a building (the engine's interior.h)
     bool inside;
     interior_t *in;
@@ -211,6 +221,7 @@ static void gate_draw(const gate_t *g, uint16_t *px, int w, int h, int camx, int
 static const char *const s_roof[4] = { "blue", "green", "red", "wood" };
 static const char *const s_roof_pt[4] = { "azul", "verde", "vermelho", "de madeira" };
 static const char *const s_tower_pt[4] = { "azul", "verde", "vermelha", "de madeira" };
+static const char *const s_tent_pt[4] = { "azul", "verde", "vermelha", "laranja" };
 static int s_icon[TOOLS][VARS];      // their pictures in the bar (-1: none; remove draws a red cross)
 
 static void load_icons(void)
@@ -229,6 +240,8 @@ static void load_icons(void)
             case T_STAIR: snprintf(n, sizeof(n), "ic.stair"); break;
             case T_TREE: snprintf(n, sizeof(n), "ic.tree.%d", 1 + v % 4); break;
             case T_FIELD: snprintf(n, sizeof(n), v & 1 ? "g.corn.1" : "g.wheat.1"); break;
+            case T_FIRE: snprintf(n, sizeof(n), "ic.fire.%s", v & 1 ? "rocks" : "wood"); break;
+            case T_TENT: snprintf(n, sizeof(n), "ic.tent.%s", s_roof[v & 3]); break;
             }
             s_icon[t][v] = n[0] ? fart_image(&s_art, n) : -1;
         }
@@ -245,6 +258,8 @@ static void tool_name(const player_t *p, char *out, size_t n)
     case T_TOWER: snprintf(out, n, "Torre %d, %s", 1 + v % 9, s_tower_pt[v / 9 % 4]); break;
     case T_TREE: snprintf(out, n, "Árvore %d", 1 + v); break;
     case T_FIELD: snprintf(out, n, v ? "Milho" : "Trigo"); break;
+    case T_FIRE: snprintf(out, n, v ? "Fogueira de pedras" : "Fogueira de lenha"); break;
+    case T_TENT: snprintf(out, n, "Barraca %s", s_tent_pt[v & 3]); break;
     default: snprintf(out, n, "%s", s_tools[t].name); break;
     }
 }
@@ -335,6 +350,7 @@ static void save_world(void)
     s.n = (uint16_t)s_world.nedits;
     memcpy(s.e, s_world.edits, sizeof(edit_t) * s.n);
     fh1_state_save("mundo", &s, 6 + sizeof(edit_t) * s.n);
+    fh1_state_save("relogio", &s_clock, sizeof(s_clock));       // the time of day, with the world
     s_since_save = 0;
 }
 
@@ -342,6 +358,8 @@ static void load_world(void)
 {
     static struct { uint32_t magic; uint16_t n; edit_t e[EDITS_MAX]; } s;
     const int got = fh1_state_load("mundo", &s, sizeof(s));
+    uint32_t clock = 0;
+    s_clock = fh1_state_load("relogio", &clock, sizeof(clock)) == (int)sizeof(clock) ? clock % CYCLE_MS : 0;
     if (got < 6 || s.magic != 0x434c5731u || s.n > EDITS_MAX || got < (int)(6 + sizeof(edit_t) * s.n)) return;
     world_apply(&s_world, s.e, s.n);
 }
@@ -359,6 +377,8 @@ static plan_t plan(const player_t *p, int c, int r, int tool, int v, int rot)
     case T_ROAD: return (plan_t){ G_ROAD, 0, O_NONE, 0, true };
     case T_FIELD: return (plan_t){ v ? G_CORN : G_WHEAT, c, O_NONE, 0, true };          // in rows
     case T_TREE: return (plan_t){ G_GRASS, 0, O_TREE, v, true };
+    case T_FIRE: return (plan_t){ G_GRASS, 0, O_FIRE, v & 1, true };              // glows at night
+    case T_TENT: return (plan_t){ G_GRASS, 0, O_TENT, face | (v & 3) << 2, true };  // its opening toward them
     case T_HOUSE:
         if (storey_on(c, r)) return (plan_t){ x->ground, x->var | UPPER, O_HOUSE, x->ovar, true };   // on its 2 x 2
         return (plan_t){ G_GRASS, 0, O_HOUSE, face | (v & 3) << 2 | (v >> 2) << 4, true };
@@ -423,11 +443,12 @@ static bool start_swing(player_t *p)
 static void build_input(player_t *p)
 {
     const bool mine = p == &s_pl[s_me];
-    if (key(p, FH1_KEY_Y)) {
+    if (key(p, FH1_KEY_GREEN)) {
         p->tool = (p->tool + 1) % TOOLS;
         if (mine) snd(SN_TOOL, 140);
     }
-    const uint32_t pe = p->pad_edge;
+    // L1 / R1 (the FH1's own or a controller's): the tool's variant back / on.
+    const uint32_t pe = p->pad_edge | (key(p, FH1_KEY_R1) ? FH1_PAD_BTN_R1 : 0) | (key(p, FH1_KEY_L1) ? FH1_PAD_BTN_L1 : 0);
     const int n = s_tools[p->tool].n;
     if (pe & FH1_PAD_BTN_R1) p->var[p->tool] = (uint8_t)((p->var[p->tool] + 1) % n);
     if (pe & FH1_PAD_BTN_L1) p->var[p->tool] = (uint8_t)((p->var[p->tool] + n - 1) % n);
@@ -435,21 +456,24 @@ static void build_input(player_t *p)
     if (pe & FH1_PAD_BTN_L2) p->rot = (p->rot + 3) % 4;
     if (mine && ((pe & (FH1_PAD_BTN_R1 | FH1_PAD_BTN_L1 | FH1_PAD_BTN_R2 | FH1_PAD_BTN_L2)) || key(p, FH1_KEY_SELECT)))
         snd(SN_PICK, 110);
-    if (key(p, FH1_KEY_A)) {
+    if (key(p, FH1_KEY_RED)) {
         p->lock.c = p->lock.r = -1;
         p->lock.on = true;
         p->lock.oct = p->oct;
         p->lock.axis = -1;
         if (!p->act.on && !start_swing(p)) {
             p->refuse_t = s_t + 900;
-            if (mine) snd(SN_NO, 150);
+            if (mine) {
+                snd(SN_NO, 150);
+                fh1_lights_blink(FH1_LIGHT_RED, 3, 70, 70);        // may not here: red blinks
+            }
         }
-    } else if (p->lock.on && held(p, FH1_KEY_A) && !p->act.on) {
+    } else if (p->lock.on && held(p, FH1_KEY_RED) && !p->act.on) {
         int c, r;
         target(p, &c, &r);
         if (c != p->lock.c || r != p->lock.r) start_swing(p);     // the next cell, once they have moved on to it
     }
-    if (!held(p, FH1_KEY_A)) p->lock.on = false;
+    if (!held(p, FH1_KEY_RED)) p->lock.on = false;
 }
 
 // What this FH1's player's tool would make at their target, see-through (red where it may not): the ground as it
@@ -505,38 +529,43 @@ static void fill(const ui_t *u, int x, int y, int bw, int bh, uint16_t c)
 #define SLOT 28
 static void draw_build_bar(const ui_t *u, const player_t *p)
 {
-    const int gap = 3, bw = TOOLS * (SLOT + gap) - gap + 16, y0 = u->h - 70, x0 = (u->w - bw) / 2 + 8;
-    ui_box(u, x0 - 8, y0, bw, 66);
+    // The slots as wide as fit on the screen (SLOT at most; the icons, ~26 pixels, cut a little when narrower).
+    const int gap = 2, pad = 8;
+    int sl = (u->w - pad - 2 + gap) / TOOLS - gap;
+    if (sl > SLOT) sl = SLOT;
+    const int bw = TOOLS * (sl + gap) - gap + pad, y0 = u->h - 70, x0 = (u->w - bw) / 2 + pad / 2;
+    ui_box(u, x0 - pad / 2, y0, bw, 66);
     for (int i = 0; i < TOOLS; i++) {
-        const int x = x0 + i * (SLOT + gap), y = y0 + 6, ic = s_icon[i][p->var[i] % VARS];
+        const int x = x0 + i * (sl + gap), y = y0 + 6, ic = s_icon[i][p->var[i] % VARS];
         const bool sel = i == p->tool;
-        if (sel) fill(u, x - 2, y - 2, SLOT + 4, SLOT + 4, 0xfee0);
-        fill(u, x, y, SLOT, SLOT, sel ? 0x4a8a : 0x2945);
-        const fart_clip_t slot = { x, y, x + SLOT, y + SLOT };
+        if (sel) fill(u, x - 2, y - 2, sl + 4, SLOT + 4, 0xfee0);
+        fill(u, x, y, sl, SLOT, sel ? 0x4a8a : 0x2945);
+        const fart_clip_t slot = { x, y, x + sl, y + SLOT };
         if (ic >= 0) {
-            fart_draw(u->px, u->w, &slot, &s_art.img[ic], x + SLOT / 2, y + SLOT / 2, false);
+            fart_draw(u->px, u->w, &slot, &s_art.img[ic], x + sl / 2, y + SLOT / 2, false);
         } else {                                                       // remove: a red cross
             for (int k = 7; k < SLOT - 7; k++)
                 for (int t = -1; t <= 1; t++) {
-                    u->px[(y + k) * u->w + x + k + t] = 0xf9a6;
-                    u->px[(y + k) * u->w + x + SLOT - 1 - k + t] = 0xf9a6;
+                    const int d = (k - 7) * (sl - 14) / (SLOT - 15);
+                    u->px[(y + k) * u->w + x + 7 + d + t] = 0xf9a6;
+                    u->px[(y + k) * u->w + x + sl - 8 - d + t] = 0xf9a6;
                 }
         }
         if (s_tools[i].n > 1 && s_tools[i].n <= 8)                    // a few variants: a dot per one, the chosen lit
             for (int v = 0; v < s_tools[i].n; v++)
-                fill(u, x + SLOT / 2 - s_tools[i].n * 2 + v * 4 + 1, y + SLOT - 3, 2, 2, v == p->var[i] ? 0xffff : 0x6b4d);
+                fill(u, x + sl / 2 - s_tools[i].n * 2 + v * 4 + 1, y + SLOT - 3, 2, 2, v == p->var[i] ? 0xffff : 0x6b4d);
     }
     char l[48];
     tool_name(p, l, sizeof(l));
     const bool refused = s_t < p->refuse_t;
-    const int ty = y0 + SLOT + 14, right = x0 + bw - 16;
+    const int ty = y0 + SLOT + 14, right = x0 + bw - pad;
     ui_text(u, x0, ty, l, refused ? 0xff8070 : 0xf8d870);
     if (refused) ui_text(u, right - 64, ty, "aqui não", 0xff8070);
     else if (s_tools[p->tool].n > 1) {
         snprintf(l, sizeof(l), "{LR} %d/%d", p->var[p->tool] + 1, s_tools[p->tool].n);
         ui_hints(u, right - ui_hints_width(l), ty, l, 0xe0e0e8);
     }
-    ui_hints(u, x0, ty + 13, "{Y} trocar {s} girar {A} fazer {X} sair", 0xe0e0e8);
+    ui_hints(u, x0, ty + 13, "{GREEN} trocar {s} girar {RED} fazer {BLUE} sair", 0xe0e0e8);
 }
 
 // The owner's place, facing (on their screen) and view; "CL01" saves had no view (the first one).
@@ -599,6 +628,8 @@ static bool fits(const player_t *p, float u, float v, float *h)
     return true;
 }
 
+static bool walk_into_tent(player_t *p, float nu, float nv);
+
 // One step along the D-pad's direction on the player's screen, turned into the map's axes (sliding along what
 // blocks).
 static void walk(player_t *p, uint32_t dt)
@@ -606,7 +637,7 @@ static void walk(player_t *p, uint32_t dt)
     float sx = (held(p, FH1_KEY_RIGHT) ? 1.0f : 0.0f) - (held(p, FH1_KEY_LEFT) ? 1.0f : 0.0f);
     float sy = (held(p, FH1_KEY_DOWN) ? 1.0f : 0.0f) - (held(p, FH1_KEY_UP) ? 1.0f : 0.0f);
     p->moving = sx != 0 || sy != 0;
-    p->running = p->moving && held(p, FH1_KEY_B);
+    p->running = p->moving && held(p, FH1_KEY_YELLOW);
     if (!p->moving) return;
     // A diagonal on the D-pad is a map axis: along a row or a column of cells (24 across for 14 down on screen), so
     // they walk straight along a road and what they build lines up.
@@ -642,6 +673,10 @@ static void walk(player_t *p, uint32_t dt)
         dv = wv - p->v;
     }
     const float nu = p->u + du, nv = p->v + dv;
+    // (Their feet's leading edge: what stops them at a building's side.)
+    const float eu = du > 0 ? FEET * 1.1f : du < 0 ? -FEET * 1.1f : 0, ev = dv > 0 ? FEET * 1.1f : dv < 0 ? -FEET * 1.1f : 0;
+    if (!p->lock.on && (walk_into_tent(p, nu + eu, nv + ev) || walk_into_tent(p, nu + eu, nv) || walk_into_tent(p, nu, nv + ev)))
+        return;
     float h;
     #define FREE(U, V) fits(p, (U), (V), &h)
     if (FREE(nu, nv)) p->u = nu, p->v = nv;
@@ -697,10 +732,28 @@ static bool door_ahead(const player_t *p, int *c, int *r, building_t *b)
     const int cc[3] = { tc, tc, hc }, rr[3] = { tr, hr, tr };
     for (int i = 0; i < 3; i++) {
         if (i > 0 && (tc == hc || tr == hr)) break;
-        if (world_building(&s_world, cc[i], rr[i], b)) {
+        if (world_building(&s_world, cc[i], rr[i], b) && b->kind != B_TENT) {   // a pavilion is walked into
             *c = cc[i], *r = rr[i];
             return true;
         }
+    }
+    return false;
+}
+
+// A tent of its own (not part of a pavilion) a player faces, to sleep in at night: the cell ahead, or when they face
+// a corner, either cell beside it.
+static bool tent_ahead(const player_t *p)
+{
+    if (p->build || p->z > 1 || p->inside) return false;
+    int tc, tr;
+    target(p, &tc, &tr);
+    const int hc = (int)floorf(p->u), hr = (int)floorf(p->v);
+    const int cc[3] = { tc, tc, hc }, rr[3] = { tr, hr, tr };
+    for (int i = 0; i < 3; i++) {
+        if (i > 0 && (tc == hc || tr == hr)) break;
+        if (world_inside(cc[i], rr[i]) && world_cell(&s_world, cc[i], rr[i])->obj == O_TENT &&
+            !world_big_tent(&s_world, cc[i], rr[i], NULL, NULL))
+            return true;
     }
     return false;
 }
@@ -746,6 +799,15 @@ static void plan_ground(const player_t *p, interior_plan_t *pl)
 // A floor's plan: the ground as the building is, an upper floor one room (its stairs down where they come up).
 static void plan_floor(const player_t *p, int f, interior_plan_t *pl)
 {
+    if (p->bld.kind == B_TENT) {                                 // a pavilion: one room, no door (walked out of)
+        memset(pl, 0, sizeof(*pl));
+        memset(s_room, -1, sizeof(s_room));
+        pl->cells = 1;
+        pl->entry = -1;
+        pl->open = true;
+        s_room[0] = 0;
+        return;
+    }
     if (f == 0) {
         plan_ground(p, pl);
         return;
@@ -815,10 +877,18 @@ static const piece_t s_pieces[ROLES][8] = {
 // The floor's furniture, room by room: the ways through each kept clear (a passage along it a tile out from its back
 // wall, its door, the doorways), then what its kind of room has: the entry room a hall (a keep's great hall), a
 // smithy's room its forge, the others bedroom, kitchen, store by turns; upstairs a bedroom (a keep's: a study).
+static const piece_t s_tent_pieces[2] = { { "in.carpet", 2.4f, 4.4f, 0, false }, { "in.bed", 3.0f, 3.4f, 1.4f, false } };
+
 static void furnish(player_t *p)
 {
     interior_t *in = p->in;
     memset(s_busy, 0, sizeof(s_busy));
+    if (p->bld.kind == B_TENT) {                                 // a pavilion: a bed and a carpet
+        int x, y, w, h;
+        if (interior_room(in, 0, 0, &x, &y, &w, &h))
+            for (int k = 0; k < 2; k++) put_piece(in, &s_tent_pieces[k], x, y, w);
+        return;
+    }
     const interior_plan_t *pl = &in->plan;
     for (int g = 0; g < IN_GRID * IN_GRID; g++) {
         int x, y, w, h;
@@ -855,9 +925,15 @@ static bool lay_out(player_t *p, int f)
     // Its colours for what has no picture: a stone keep, a wooden or white house.
     static const uint16_t wood[IN_COLOURS] = { 0x7a69, 0x6207, 0xb48c, 0x3164, 0x8a86 };
     static const uint16_t stone[IN_COLOURS] = { 0x7bcf, 0x632c, 0x9cf3, 0x31a6, 0x6b4d };
+    // A pavilion: trodden grass under its cloth (the cloth of the tent gone in by).
+    uint16_t cloth[IN_COLOURS] = { 0x8cc9, 0x7c48, 0, 0, 0 };
+    if (p->bld.kind == B_TENT && s_world.pal_ok) {
+        const uint16_t *pc = s_world.pal[(world_cell(&s_world, p->door_c, p->door_r)->ovar >> 2) & 3];
+        cloth[IN_WALL] = pc[2], cloth[IN_WALL_DARK] = pc[3], cloth[IN_TRIM] = pc[3];
+    } else memcpy(cloth, wood, sizeof(cloth));
     interior_plan_t pl;
     plan_floor(p, 0, &pl);
-    interior_enter(p->in, p->bld.floors, &pl, p->bld.kind == B_KEEP ? stone : wood);
+    interior_enter(p->in, p->bld.floors, &pl, p->bld.kind == B_KEEP ? stone : p->bld.kind == B_TENT ? cloth : wood);
     if (f > 0) {
         plan_floor(p, f, &pl);
         interior_floor(p->in, f, &pl);
@@ -897,6 +973,71 @@ static void go_out(player_t *p)
     if (p == &s_pl[s_me]) snd(SN_DOOR, 150);
 }
 
+// A pavilion's square on a player's screen: its top-left cell's screen column and row (2 x 2 there too).
+static void tent_rect(const player_t *p, const building_t *b, float *su0, float *sv0)
+{
+    *su0 = *sv0 = 1e9f;
+    for (int i = 0; i < b->n; i++) {
+        float su, sv;
+        world_to_screen_v(p->view, b->c[i] + 0.5f, b->r[i] + 0.5f, &su, &sv);
+        if (floorf(su) < *su0) *su0 = floorf(su);
+        if (floorf(sv) < *sv0) *sv0 = floorf(sv);
+    }
+}
+
+static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
+
+// A step onto a pavilion (outside build mode, on the ground) takes them in at once: just inside the side they came
+// by, along it where they were. false: no pavilion there.
+static bool walk_into_tent(player_t *p, float nu, float nv)
+{
+    const int c = (int)floorf(nu), r = (int)floorf(nv);
+    building_t b;
+    if (p->build || p->z > 1 || !world_inside(c, r) || world_cell(&s_world, c, r)->obj != O_TENT ||
+        !world_building(&s_world, c, r, &b) || b.kind != B_TENT)
+        return false;
+    float su0, sv0, su, sv;
+    tent_rect(p, &b, &su0, &sv0);
+    world_to_screen_v(p->view, p->u, p->v, &su, &sv);
+    go_in(p, c, r, &b);
+    int x, y, w, h;
+    if (!p->inside || !interior_room(p->in, 0, 0, &x, &y, &w, &h)) return true;
+    const float fu = (su - su0) / 2, fv = (sv - sv0) / 2;          // across the square, 0..1 (beyond: outside it)
+    const float ou = fu < 0 ? -fu : fu > 1 ? fu - 1 : 0, ov = fv < 0 ? -fv : fv > 1 ? fv - 1 : 0;
+    float ix = x + clampf(fu, 0.1f, 0.9f) * w, iy = y + clampf(fv, 0.15f, 0.9f) * h;
+    if (ou >= ov) ix = fu < 0.5f ? x + 0.45f : x + w - 0.45f;
+    else iy = fv < 0.5f ? y + 0.4f : y + h - 0.15f;
+    p->in->x = ix, p->in->y = iy;
+    return true;
+}
+
+// Out of a pavilion by the side they step off: beside it there, facing away from it; a side with no room beside it
+// (a tree, a building) is a wall. (dx, dy): their step inside (tiles), toward that side.
+static bool walk_out_of_tent(player_t *p, float dx, float dy)
+{
+    int x, y, w, h;
+    if (!interior_room(p->in, 0, 0, &x, &y, &w, &h)) return false;
+    const float nx = p->in->x + dx, ny = p->in->y + dy;
+    float su0, sv0, ou = 0, ov = 0;
+    tent_rect(p, &p->bld, &su0, &sv0);
+    float su = su0 + 2 * clampf((nx - x) / w, 0.05f, 0.95f), sv = sv0 + 2 * clampf((ny - y) / h, 0.05f, 0.95f);
+    if (nx < x + 0.32f) su = su0 - 0.3f, ou = -1;
+    else if (nx > x + w - 0.32f) su = su0 + 2.3f, ou = 1;
+    else if (ny < y + 0.27f) sv = sv0 - 0.3f, ov = -1;
+    else if (ny > y + h - 0.03f) sv = sv0 + 2.3f, ov = 1;
+    else return false;
+    float u, v, hh;
+    world_from_screen_v(p->view, su, sv, &u, &v);
+    p->z = 0;
+    if (!fits(p, u, v, &hh)) return false;
+    p->inside = false;
+    p->u = u, p->v = v;
+    const float sx = ou - ov, sy = ou + ov;                          // the way out on their screen
+    p->oct = ((int)floorf(atan2f(sy * 14, sx * 24) / 0.785398f + 0.5f) + 8) % 8;
+    if (p == &s_pl[s_me]) snd(SN_DOOR, 150);
+    return true;
+}
+
 static void inside_input(player_t *p, uint32_t dt)
 {
     float sx = (held(p, FH1_KEY_RIGHT) ? 1.0f : 0.0f) - (held(p, FH1_KEY_LEFT) ? 1.0f : 0.0f);
@@ -904,11 +1045,163 @@ static void inside_input(player_t *p, uint32_t dt)
     p->moving = sx != 0 || sy != 0;
     p->running = false;
     if (!p->moving) return;
-    const float len = sqrtf(sx * sx + sy * sy), sp = (held(p, FH1_KEY_B) ? 7.0f : 4.0f) * dt / 1000.0f;
+    const float len = sqrtf(sx * sx + sy * sy), sp = (held(p, FH1_KEY_YELLOW) ? 7.0f : 4.0f) * dt / 1000.0f;
     p->oct = ((int)floorf(atan2f(sy, sx) / 0.785398f + 0.5f) + 8) % 8;
+    if (p->bld.kind == B_TENT && walk_out_of_tent(p, sx / len * sp, sy / len * sp)) return;
     const int ev = interior_move(p->in, &s_art, sx / len * sp, sy / len * sp);
     if (ev == IN_EXIT) go_out(p);
     else if (ev == IN_UP || ev == IN_DOWN) go_floor(p, p->in->floor + (ev == IN_UP ? 1 : -1));
+}
+
+// ── Day and night: five minutes of day, five of night, the light going and coming back over DUSK_MS at each end.
+// The world's owner keeps the time (saved with the world) and sends it to the guests. Night is never dark: the
+// screen darker and bluer (the engine's fx_night), windows and camp fires glowing; inside it is always light, the
+// fireplaces glowing at night. A player beside a bed at night sleeps (red); with everyone in the world asleep the
+// rest of the night goes by: the screen fades out, the clock's hands run to the morning, it fades in. ──
+
+static int s_bed = -2, s_hearth[2] = { -2, -2 };   // the bed's and the fireplaces' pictures (-2: not looked up)
+
+static bool is_night(void) { return s_clock >= DAY_MS; }
+
+// How much night there is: 0 by day .. 256 at full night.
+static int night_level(void)
+{
+    if (s_clock < DAY_MS) return 0;
+    const uint32_t n = s_clock - DAY_MS;
+    if (n < DUSK_MS) return (int)(n * 256 / DUSK_MS);
+    if (n > DAY_MS - DUSK_MS) return (int)((DAY_MS - n) * 256 / DUSK_MS);
+    return 256;
+}
+
+static float clock_hours(void) { return 6.0f + 24.0f * (float)s_clock / CYCLE_MS; }
+
+// How dark the sleep through has made the screen (0..256).
+static int skip_fade(void)
+{
+    if (!s_skip) return 0;
+    if (s_skip < SKIP_OUT) return (int)(s_skip * 256 / SKIP_OUT);
+    if (s_skip < SKIP_OUT + SKIP_RUN) return 256;
+    const uint32_t t = s_skip - SKIP_OUT - SKIP_RUN;
+    return t >= SKIP_OUT ? 0 : 256 - (int)(t * 256 / SKIP_OUT);
+}
+
+// Beside a bed (within a tile and a half of it), inside.
+static bool near_bed(const player_t *p)
+{
+    if (!p->inside || !p->in) return false;
+    if (s_bed == -2) s_bed = in_img("in.bed");
+    if (s_bed < 0) return false;
+    const interior_t *in = p->in;
+    for (int i = 0; i < in->nitems; i++) {
+        const interior_item_t *it = &in->item[i];
+        if (it->img != s_bed) continue;
+        const float x0 = it->x - 1.5f, x1 = it->x + (float)s_art.img[s_bed].w / IN_TILE + 1.5f;
+        const float y0 = it->y, y1 = it->y + (float)s_art.img[s_bed].h / IN_TILE + 1.5f;
+        if (in->x >= x0 && in->x <= x1 && in->y >= y0 && in->y <= y1) return true;
+    }
+    return false;
+}
+
+// The owner's FH1: the time going by, the night skipped once everyone is asleep, the sleepers woken by the morning.
+static void clock_tick(uint32_t dt)
+{
+    if (s_skip) {
+        s_skip += dt;
+        if (s_skip >= SKIP_OUT && s_skip < SKIP_OUT + SKIP_RUN)          // the hands running to the morning
+            s_clock = s_skip_from + (uint32_t)((uint64_t)(CYCLE_MS - s_skip_from) * (s_skip - SKIP_OUT) / SKIP_RUN);
+        else if (s_skip >= SKIP_OUT + SKIP_RUN) s_clock = 0;
+        if (s_skip >= SKIP_MS) {
+            s_skip = 0;
+            for (int i = 0; i < NP; i++) s_pl[i].sleeping = false;
+            note("Bom dia!");
+        }
+        return;
+    }
+    const bool was_night = is_night();
+    s_clock = (s_clock + dt) % CYCLE_MS;
+    if (was_night && !is_night())
+        for (int i = 0; i < NP; i++) s_pl[i].sleeping = false;
+    bool any = false, all = true;
+    for (int i = 0; i < NP; i++) {
+        if (!s_pl[i].on) continue;
+        any = true;
+        all = all && s_pl[i].sleeping;
+    }
+    if (any && all && is_night()) {
+        s_skip = 1;
+        s_skip_from = s_clock;
+    }
+}
+
+// Glows at night outside, over the darkened world: windows (houses, smithies, towers, castle walls with windows)
+// steady, camp fires flickering with sparks rising. Round the camera only.
+static void night_glows(uint16_t *px, int w, int h, int camx, int camy, int night)
+{
+    const player_t *me = &s_pl[s_me];
+    if (!me->on) return;
+    const int c0 = (int)me->u, r0 = (int)me->v;
+    for (int r = r0 - 13; r <= r0 + 13; r++)
+        for (int c = c0 - 13; c <= c0 + 13; c++) {
+            if (!world_inside(c, r)) continue;
+            const cell_t *x = world_cell(&s_world, c, r);
+            const bool fire = x->obj == O_FIRE;
+            const bool lit = x->obj == O_HOUSE || x->obj == O_SMITH || x->obj == O_TOWER || (x->obj == O_WALL && STACK_WIN(x));
+            if (!fire && !lit) continue;
+            float fx, fy;
+            world_px(c + 0.5f, r + 0.5f, &fx, &fy);
+            const int sx = (int)fx - camx, sy = (int)fy - camy;
+            if (sx < -60 || sx > w + 60 || sy < -60 || sy > h + 60) continue;
+            if (fire) {
+                fx_glow_draw(px, w, h, sx, sy - 6, 54, 0xfc40, 175 * night / 256, (uint32_t)(c * 131 + r + 1));
+                if (night > 128 && (s_t / 70 + c + r) % 4 == 0) fx_aura(fx, fy - 12, 3, 0xfc40, 0xfee0, FX_RISE);
+            } else {
+                const int up = x->obj == O_TOWER ? 34 : x->obj == O_WALL ? 18 : 16;
+                fx_glow_draw(px, w, h, sx, sy - up, 24, 0xfd20, 80 * night / 256, 0);
+            }
+        }
+}
+
+// Inside at night: the fireplaces and the forge's oven glow (the rooms stay light).
+static void hearth_glows(uint16_t *px, int w, int h, const interior_t *in, int night)
+{
+    if (s_hearth[0] == -2) s_hearth[0] = in_img("in.fire"), s_hearth[1] = in_img("in.oven");
+    int ox, oy;
+    interior_origin(in, w, h, &ox, &oy);
+    for (int i = 0; i < in->nitems; i++) {
+        const interior_item_t *it = &in->item[i];
+        if (it->img < 0 || (it->img != s_hearth[0] && it->img != s_hearth[1])) continue;
+        const fart_img_t *im = &s_art.img[it->img];
+        const int x = ox + (int)(it->x * IN_TILE) + im->w / 2, y = oy + (int)(it->y * IN_TILE) + im->h * 3 / 4;
+        fx_glow_draw(px, w, h, x, y, 48, 0xfc40, 150 * night / 256, (uint32_t)(i + 7));
+    }
+}
+
+// The button lights for this FH1's player (SDK 0.11): building, red (the button that builds) lit while the tool may
+// act on the target and L1 / R1 while it has variants; otherwise red lit where red does something (a door ahead, a bed
+// at night), yellow while asleep (to get up), red and yellow on a guest's question. Nothing to do: each lit while held.
+static void game_lights(int32_t want)
+{
+    static int32_t shown = -2;
+    if (want == shown) return;
+    shown = want;
+    if (want < 0) fh1_lights_auto();
+    else fh1_lights_set((uint32_t)want);
+}
+
+static int32_t lights_for(const player_t *me, bool building)
+{
+    if (!me->on || s_paused || s_skip) return -1;
+    if (me->asking) return FH1_LIGHT_RED | FH1_LIGHT_YELLOW;
+    if (building) {
+        int c, r;
+        target(me, &c, &r);
+        return (allowed(me, c, r, me->tool) ? FH1_LIGHT_RED : 0) | (s_tools[me->tool].n > 1 ? FH1_LIGHT_L1 | FH1_LIGHT_R1 : 0);
+    }
+    if (me->sleeping) return FH1_LIGHT_YELLOW;
+    if (me->inside) return is_night() && near_bed(me) ? FH1_LIGHT_RED : -1;
+    int dc, dr;
+    building_t b;
+    return door_ahead(me, &dc, &dr, &b) || (is_night() && tent_ahead(me)) ? FH1_LIGHT_RED : -1;
 }
 
 // ── Drawing players ──
@@ -953,6 +1246,7 @@ static void name_tag(uint16_t *px, int w, int h, int x, int y, int i)
 static void draw_player(int i, uint16_t *px, int w, int h, int camx, int camy)
 {
     const player_t *p = &s_pl[i];
+    if (p->sleeping) return;                                   // asleep in a tent: inside it, not seen
     float fx, fy;
     world_px(p->u, p->v, &fx, &fy);
     const int x = (int)floorf(fx + 0.5f) - camx, y = (int)floorf(fy - p->z + 0.5f) - camy;   // up as they climb
@@ -1001,7 +1295,9 @@ static void draw_inside(uint16_t *px, int w, int h)
         ox[n] = q->in->x, oy[n] = q->in->y, who[n] = i;
         n++;
     }
-    interior_draw_with(me->in, &s_art, &s_in_art, px, w, h, draw_walker, who, ox, oy, n, draw_other_walker);
+    static const interior_art_t cloth = { -1, -1, -1, { -1, -1 } };   // a pavilion: plain cloth and trodden grass
+    interior_draw_with(me->in, &s_art, me->bld.kind == B_TENT ? &cloth : &s_in_art, px, w, h, draw_walker, who, ox, oy, n,
+                       draw_other_walker);
 }
 
 // ── Players coming and going (the owner's FH1) ──
@@ -1072,8 +1368,8 @@ static void guest_input(player_t *p, int i)
         b = pad.buttons;
         static const struct { uint32_t btn; uint8_t key; } m[] = {
             { FH1_PAD_BTN_UP, FH1_KEY_UP }, { FH1_PAD_BTN_DOWN, FH1_KEY_DOWN }, { FH1_PAD_BTN_LEFT, FH1_KEY_LEFT },
-            { FH1_PAD_BTN_RIGHT, FH1_KEY_RIGHT }, { FH1_PAD_BTN_B, FH1_KEY_A }, { FH1_PAD_BTN_A, FH1_KEY_B },
-            { FH1_PAD_BTN_Y, FH1_KEY_X }, { FH1_PAD_BTN_X, FH1_KEY_Y }, { FH1_PAD_BTN_START, FH1_KEY_START },
+            { FH1_PAD_BTN_RIGHT, FH1_KEY_RIGHT }, { FH1_PAD_BTN_B, FH1_KEY_RED }, { FH1_PAD_BTN_A, FH1_KEY_YELLOW },
+            { FH1_PAD_BTN_Y, FH1_KEY_BLUE }, { FH1_PAD_BTN_X, FH1_KEY_GREEN }, { FH1_PAD_BTN_START, FH1_KEY_START },
             { FH1_PAD_BTN_SELECT, FH1_KEY_SELECT }, { FH1_PAD_BTN_SYSTEM, FH1_KEY_MENU },
         };
         for (size_t k = 0; k < sizeof(m) / sizeof(m[0]); k++)
@@ -1123,7 +1419,7 @@ static void step(player_t *p, uint32_t dt)
     }
     if (!mine) {                                                   // a guest: Start asks whether to go back home
         if (p->asking) {
-            if (key(p, FH1_KEY_B) || key(p, FH1_KEY_START)) p->asking = false;
+            if (key(p, FH1_KEY_YELLOW) || key(p, FH1_KEY_START)) p->asking = false;
             p->moving = false;
             return;
         }
@@ -1135,20 +1431,50 @@ static void step(player_t *p, uint32_t dt)
     }
     int dc, dr;
     building_t b;
+    if (s_skip) {                                                  // the night going by: everyone asleep
+        p->moving = false;
+        return;
+    }
     if (p->inside) {
+        if (p->sleeping) {                                         // in bed: yellow or a step gets up
+            if (key(p, FH1_KEY_YELLOW) || (p->down & (1u << FH1_KEY_UP | 1u << FH1_KEY_DOWN | 1u << FH1_KEY_LEFT | 1u << FH1_KEY_RIGHT)))
+                p->sleeping = false;
+            p->moving = false;
+            p->t += dt;
+            return;
+        }
+        if (key(p, FH1_KEY_RED) && is_night() && near_bed(p)) {   // to bed
+            p->sleeping = true;
+            p->moving = false;
+            if (p == &s_pl[s_me]) snd(SN_OK, 150);
+            return;
+        }
         inside_input(p, dt);
         p->t += dt;
         return;
     }
-    if (key(p, FH1_KEY_A) && !p->act.on && door_ahead(p, &dc, &dr, &b)) {   // into the building they face
+    if (p->sleeping) {                                             // in a tent: yellow or a step gets up
+        if (key(p, FH1_KEY_YELLOW) || (p->down & (1u << FH1_KEY_UP | 1u << FH1_KEY_DOWN | 1u << FH1_KEY_LEFT | 1u << FH1_KEY_RIGHT)))
+            p->sleeping = false;
+        p->moving = false;
+        p->t += dt;
+        return;
+    }
+    if (key(p, FH1_KEY_RED) && !p->act.on && is_night() && tent_ahead(p)) {   // into the tent they face, to sleep
+        p->sleeping = true;
+        p->moving = false;
+        if (p == &s_pl[s_me]) snd(SN_OK, 150);
+        return;
+    }
+    if (key(p, FH1_KEY_RED) && !p->act.on && door_ahead(p, &dc, &dr, &b)) {   // into the building they face
         go_in(p, dc, dr, &b);
         return;
     }
-    if (key(p, FH1_KEY_X) && !p->act.on) p->build = !p->build;
+    if (key(p, FH1_KEY_BLUE) && !p->act.on) p->build = !p->build;
     if (p->build) build_input(p);
     else if (!p->act.on) {                                         // the view: Select or R1 a quarter on, L1 back
-        if (key(p, FH1_KEY_SELECT) || (p->pad_edge & FH1_PAD_BTN_R1)) turn_player(p, 1);
-        if (p->pad_edge & FH1_PAD_BTN_L1) turn_player(p, -1);
+        if (key(p, FH1_KEY_SELECT) || key(p, FH1_KEY_R1) || (p->pad_edge & FH1_PAD_BTN_R1)) turn_player(p, 1);
+        if (key(p, FH1_KEY_L1) || (p->pad_edge & FH1_PAD_BTN_L1)) turn_player(p, -1);
     }
     if (p->act.on) {
         p->moving = false;
@@ -1164,7 +1490,7 @@ static void step(player_t *p, uint32_t dt)
 // The players (where they are, how they move, their build mode, inside or not) and the world's changes through the
 // engine's netrep.h (the latest ones, and the whole list going round for those who join late).
 
-#define WIRE_VER 1
+#define WIRE_VER 3                   // 2: the time of day, the sleepers, the camp fire tool; 3: the tent tool
 enum { W_ON = 1, W_MOVING = 2, W_RUNNING = 4, W_BUILD = 8, W_ACT = 16, W_INSIDE = 32, W_ASKING = 64, W_REFUSE = 128 };
 typedef struct __attribute__((packed)) {
     uint8_t flags;                   // W_*
@@ -1175,7 +1501,10 @@ typedef struct __attribute__((packed)) {
     uint16_t t, act_t;               // their animation's time, their swing's
     uint8_t door_c, door_r, floor;   // inside: the door they went in by, the floor
     uint16_t ix, iy;                 // inside: where (1/256 tile)
+    uint8_t more;                    // 1: asleep
 } wire_pl_t;
+// After the players: the time of day (ms into it) and the sleep through (ms into it, 0: none).
+typedef struct __attribute__((packed)) { uint32_t clock; uint16_t skip; } wire_time_t;
 
 static netrep_t s_rep;
 static void on_edit(const edit_t *e, void *user) { (void)user; netrep_changed(&s_rep, e); }
@@ -1204,8 +1533,12 @@ static void send_state(void)
             w->door_c = (uint8_t)p->door_c, w->door_r = (uint8_t)p->door_r, w->floor = (uint8_t)p->in->floor;
             w->ix = (uint16_t)(p->in->x * 256), w->iy = (uint16_t)(p->in->y * 256);
         }
+        w->more = p->sleeping ? 1 : 0;
     }
-    const int head = 2 + NP * (int)sizeof(wire_pl_t);
+    wire_time_t *tm = (wire_time_t *)(buf + 2 + NP * sizeof(wire_pl_t));
+    tm->clock = s_clock;
+    tm->skip = (uint16_t)s_skip;
+    const int head = 2 + NP * (int)sizeof(wire_pl_t) + (int)sizeof(wire_time_t);
     // Small states (Wi-Fi loses big datagrams first, more so where it shares the radio with Bluetooth): the recent
     // changes, and the whole list going round fast only while a guest catches up, a few records otherwise.
     const int n = netrep_pack(&s_rep, buf + head, (int)sizeof(buf) - head, 40, s_t < s_catchup_until ? 40 : 8,
@@ -1245,8 +1578,11 @@ static void take_state(void)
 {
     static uint8_t buf[FH1_NET_STATE_MAX];
     const int n = fh1_net_state_recv(buf, sizeof(buf));
-    const int head = 2 + NP * (int)sizeof(wire_pl_t);
+    const int head = 2 + NP * (int)sizeof(wire_pl_t) + (int)sizeof(wire_time_t);
     if (n < head || buf[0] != WIRE_VER) return;
+    const wire_time_t *tm = (const wire_time_t *)(buf + 2 + NP * sizeof(wire_pl_t));
+    s_clock = tm->clock % CYCLE_MS;
+    s_skip = tm->skip;
     s_me = fh1_net_me();
     if (s_me < 0 || s_me >= NP) s_me = 1;
     const wire_pl_t *w = (const wire_pl_t *)(buf + 2);
@@ -1290,6 +1626,7 @@ static void take_state(void)
         }
         p->arriving = arriving;
         p->moving = f & W_MOVING, p->running = f & W_RUNNING, p->build = f & W_BUILD, p->asking = f & W_ASKING;
+        p->sleeping = w->more & 1;
         p->act.on = f & W_ACT;
         p->refuse_t = (f & W_REFUSE) ? s_t + 100 : 0;
         if (i == s_me) {                                           // their own: what they did, heard
@@ -1431,8 +1768,8 @@ static int menu_key(void)
 {
     if (s_edge & (1u << FH1_KEY_UP)) return FH1_KEY_UP;
     if (s_edge & (1u << FH1_KEY_DOWN)) return FH1_KEY_DOWN;
-    if (s_edge & (1u << FH1_KEY_A)) return FH1_KEY_A;
-    if (s_edge & (1u << FH1_KEY_B)) return FH1_KEY_B;
+    if (s_edge & (1u << FH1_KEY_RED)) return FH1_KEY_RED;
+    if (s_edge & (1u << FH1_KEY_YELLOW)) return FH1_KEY_YELLOW;
     return -1;
 }
 
@@ -1498,6 +1835,11 @@ static void draw_scene(uint16_t *px, int w, int h, uint32_t dt)
     }
     if (ghost_after) draw_ghost(me, px, w, h, camx, camy);
     world_smoke(&s_world, px, w, h, camx, camy);
+    const int night = night_level();
+    if (night) {                                               // darker and bluer, the lights over it
+        fx_night(px, w, h, night);
+        night_glows(px, w, h, camx, camy, night);
+    }
     fx_draw(&s_art, px, w, h, camx, camy);
 }
 
@@ -1532,7 +1874,7 @@ static int start_frame(uint16_t *px, int w, int h, uint32_t dt)
         fh1_net_find();
         s_find_at = s_t;
     }
-    if (s_edge & (1u << FH1_KEY_B)) {
+    if (s_edge & (1u << FH1_KEY_YELLOW)) {
         if (ui_sound) ui_sound(UI_SND_BACK);
         fh1_net_close();
         start_menu();
@@ -1547,7 +1889,7 @@ static int start_frame(uint16_t *px, int w, int h, uint32_t dt)
         if (s_pick >= s_ngames) s_pick = s_ngames ? s_ngames - 1 : 0;
         if ((s_edge & (1u << FH1_KEY_UP)) && s_pick > 0) s_pick--, snd(SN_PICK, 120);
         if ((s_edge & (1u << FH1_KEY_DOWN)) && s_pick + 1 < s_ngames) s_pick++, snd(SN_PICK, 120);
-        if ((s_edge & (1u << FH1_KEY_A)) && s_ngames) {
+        if ((s_edge & (1u << FH1_KEY_RED)) && s_ngames) {
             snd(SN_OK, 170);
             join_pick(s_pick);
         }
@@ -1568,7 +1910,7 @@ static int start_frame(uint16_t *px, int w, int h, uint32_t dt)
         ui_text(&u, x + bw - 40, ly, l, 0xa0a0b0);
     }
     if (s_ngames && s_status) ui_text(&u, x + 10, y + bh - 34, s_status, 0xe0e0e8);
-    ui_hints(&u, x + 10, y + bh - 18, st == FH1_NET_JOINING ? "{B} voltar" : "{A} entrar  {B} voltar", 0xe0e0e8);
+    ui_hints(&u, x + 10, y + bh - 18, st == FH1_NET_JOINING ? "{YELLOW} voltar" : "{RED} entrar  {YELLOW} voltar", 0xe0e0e8);
     return FH1_FRAME_SHOW;
 }
 
@@ -1589,6 +1931,7 @@ static int frame(uint16_t *px, int w, int h, uint32_t dt, void *user)
     while (fh1_dev_command(dev, sizeof(dev)))
         if (!dev_command(dev)) fh1_log("dev: not understood here: %s", dev);
     if (s_mode == MODE_START || s_mode == MODE_FIND) {
+        game_lights(-1);
         const int r = start_frame(px, w, h, dt);
         s_frame_ms = fh1_millis() - t0;
         return r;
@@ -1603,7 +1946,7 @@ static int frame(uint16_t *px, int w, int h, uint32_t dt, void *user)
         }
         take_state();
         me = &s_pl[s_me];
-        if (me->asking && (s_edge & (1u << FH1_KEY_A))) {           // back home
+        if (me->asking && (s_edge & (1u << FH1_KEY_RED))) {           // back home
             snd(SN_BACK, 160);
             back_to_start();
             return FH1_FRAME_SHOW;
@@ -1652,6 +1995,7 @@ static int frame(uint16_t *px, int w, int h, uint32_t dt, void *user)
                 guest_input(&s_pl[i], i);
                 step(&s_pl[i], dt);
             }
+        if (!s_paused || fh1_net_status() == FH1_NET_HOSTING) clock_tick(dt);   // alone and paused: time waits
         steps(me, dt);
         if (fh1_net_status() == FH1_NET_HOSTING) send_state();
     }
@@ -1666,10 +2010,16 @@ static int frame(uint16_t *px, int w, int h, uint32_t dt, void *user)
     }
     if (me->inside && me->in) {                                // the room instead of the world
         draw_inside(px, w, h);
+        if (night_level()) hearth_glows(px, w, h, me->in, night_level());
         char l[48];
         snprintf(l, sizeof(l), me->in->floors > 1 ? "andar %d de %d" : "", me->in->floor + 1, me->in->floors);
         if (l[0]) ui_text(&u, 6, 4, l, 0xe0e0e8);
-        if (!s_paused && !me->asking) ui_hints(&u, 6, h - 14, me->in->floor ? "descer pela escada" : "sair pela porta", 0xe0e0e8);
+        if (me->sleeping && !s_skip) {
+            ui_banner(&u, fh1_net_status() == FH1_NET_HOSTING || s_mode == MODE_GUEST ? "Dormindo... esperando os outros" : "Dormindo...", 0xf8d870);
+            ui_hints(&u, 6, h - 14, "{YELLOW} levantar", 0xe0e0e8);
+        } else if (!s_paused && !me->asking && !s_skip)
+            ui_hints(&u, 6, h - 14, is_night() && near_bed(me) ? "{RED} dormir" : me->bld.kind == B_TENT ? "sair por qualquer lado" :
+                     me->in->floor ? "descer pela escada" : "sair pela porta", 0xe0e0e8);
     } else {
         if (s_turn_to && !viewturn_active(&s_turn)) {          // the old view once more, kept; then the new
             draw_scene(px, w, h, 0);
@@ -1681,18 +2031,33 @@ static int frame(uint16_t *px, int w, int h, uint32_t dt, void *user)
         draw_scene(px, w, h, dt);
         viewturn_update(&s_turn, dt);
         viewturn_draw(&s_turn, px, w, h);
-        if (me->build && !s_paused && !me->asking) draw_build_bar(&u, me);
-        else if (!s_paused && !me->asking) {
+        if (me->sleeping && !s_skip) {                         // in a tent
+            ui_banner(&u, fh1_net_status() == FH1_NET_HOSTING || s_mode == MODE_GUEST ? "Dormindo... esperando os outros" : "Dormindo...", 0xf8d870);
+            ui_hints(&u, 6, h - 14, "{YELLOW} levantar", 0xe0e0e8);
+        } else if (me->build && !s_paused && !me->asking) draw_build_bar(&u, me);
+        else if (!s_paused && !me->asking && !s_skip) {
             int dc, dr;
             building_t b;
-            ui_hints(&u, 6, h - 14, door_ahead(me, &dc, &dr, &b) ? "{A} entrar  {X} construir" : "{X} construir", 0xe0e0e8);
+            ui_hints(&u, 6, h - 14, door_ahead(me, &dc, &dr, &b) ? "{RED} entrar  {BLUE} construir" :
+                     is_night() && tent_ahead(me) ? "{RED} dormir  {BLUE} construir" : "{BLUE} construir", 0xe0e0e8);
         }
+    }
+    ui_clock(&u, w - 16, 16, 12, clock_hours(), night_level());   // the time of day, in the corner
+    game_lights(lights_for(me, me->build && !me->inside && !me->asking));
+    const int fade = skip_fade();
+    if (fade) {                                                // sleeping through: dark, the clock's hands running
+        const int k = 256 - fade;
+        for (int i = 0; i < w * h; i++) {
+            const uint16_t p = px[i];
+            px[i] = (uint16_t)(((p >> 11) * k >> 8) << 11 | ((((p >> 5) & 63) * k) >> 8) << 5 | ((p & 31) * k >> 8));
+        }
+        if (fade > 128) ui_clock(&u, w / 2, h / 2, 28, clock_hours(), night_level());
     }
     if (s_mode == MODE_GUEST && me->asking) {
         const int bw = 220, bh = 54, x = (w - bw) / 2, y = (h - bh) / 2;
         ui_box(&u, x, y, bw, bh);
         ui_text(&u, x + 10, y + 10, "Voltar ao seu mundo?", 0xf8d870);
-        ui_hints(&u, x + 10, y + 32, "{A} sim  {B} não", 0xe0e0e8);
+        ui_hints(&u, x + 10, y + 32, "{RED} sim  {YELLOW} não", 0xe0e0e8);
     }
     if (s_paused) {
         int bw, bh;
@@ -1725,8 +2090,8 @@ static int frame(uint16_t *px, int w, int h, uint32_t dt, void *user)
 }
 
 // Development commands (the FH1's console, the PC host's scripts): "tp U V" puts this FH1's player at a cell (in
-// its own world), "info" toggles the frame time and their cell on screen; "net host", "net find", "net join N",
-// "net close" (tests).
+// its own world), "hora H" sets the time of day (0-24, e.g. 21.5), "info" toggles the frame time and their cell on
+// screen; "net host", "net find", "net join N", "net close" (tests).
 bool dev_command(const char *text)
 {
     char line[64];                                                // (without the line's end)
@@ -1774,6 +2139,13 @@ bool dev_command(const char *text)
         return true;
     }
     if (s_mode != MODE_OWN) return false;
+    if (sscanf(line, "hora %f", &a) == 1 && a >= 0 && a <= 24) {
+        const float h = a - 6 < 0 ? a + 18 : a - 6;                   // hours since the morning (6:00)
+        s_clock = (uint32_t)(h / 24 * CYCLE_MS) % CYCLE_MS;
+        s_skip = 0;
+        fh1_log("dev: %.1f h, night %d", a, night_level());
+        return true;
+    }
     if (sscanf(line, "tp %f %f", &a, &b) == 2) {
         me->u = a + 0.5f;
         me->v = b + 0.5f;
@@ -1813,9 +2185,10 @@ bool dev_command(const char *text)
     }
     char name[16];
     if (sscanf(line, "tool %15s", name) == 1) {                    // the build tool by name (tests)
-        static const char *const ids[] = { "road", "house", "smithy", "mill", "wall", "tower", "stair", "tree", "field", "remove" };
-        for (int i = 0; i < TOOLS && i < (int)(sizeof(ids) / sizeof(ids[0])); i++)
-            if (!strcmp(name, ids[i])) me->tool = i;
+        // By kind (T_*), whatever the bar's order.
+        static const char *const ids[] = { "road", "house", "smithy", "mill", "wall", "tower", "stair", "tree", "field", "remove", "fire", "tent" };
+        for (int i = 0; i < TOOLS; i++)
+            if (s_tools[i].kind < (int)(sizeof(ids) / sizeof(ids[0])) && !strcmp(name, ids[s_tools[i].kind])) me->tool = i;
         return true;
     }
     if (sscanf(line, "view %d", &n) == 1) {

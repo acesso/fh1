@@ -76,11 +76,16 @@ static const char *const s_pages[3][4] = {
       "equilíbrio à Ilha." },
 };
 
-// The title's menu: Continuar (a game saved), Novo jogo, História, Sair; Novo jogo over a saved game asks first.
-enum { T_CONTINUE, T_NEW, T_STORY, T_QUIT };
-static int s_title_ids[4];
+// The title's menu: Continuar (a game saved), Novo jogo, Dificuldade (cycles, saved), História, Sair; Novo jogo over a
+// saved game asks first.
+enum { T_CONTINUE, T_NEW, T_DIFF, T_STORY, T_QUIT };
+static int s_title_ids[5];
+static char s_diff_item[32];
 static bool s_title_ask;                       // "start again?" open
 static ui_menu_t s_ask;
+// The tests (the Konami code on the title): ways straight into what is new, for trying the game out.
+static bool s_tests_on;
+static ui_menu_t s_tests;
 
 void title_enter(void)
 {
@@ -88,25 +93,29 @@ void title_enter(void)
     int n = 0;
     if (game_saved()) s_title_ids[n] = T_CONTINUE, s_title.items[n++] = "Continuar";
     s_title_ids[n] = T_NEW, s_title.items[n++] = "Novo jogo";
+    diff_load();
+    snprintf(s_diff_item, sizeof(s_diff_item), "Dificuldade: %s", diff_name());
+    s_title_ids[n] = T_DIFF, s_title.items[n++] = s_diff_item;
     s_title_ids[n] = T_STORY, s_title.items[n++] = "História";
     s_title_ids[n] = T_QUIT, s_title.items[n++] = "Sair";
     s_title.n = n;
     s_story = -1;
     s_title_ask = false;
+    s_tests_on = false;
 }
 
 // The Konami code on the title (Up Up Down Down Left Right Left Right B A): the heroes' showcase.
 static bool konami(void)
 {
     static const int code[10] = { FH1_KEY_UP, FH1_KEY_UP, FH1_KEY_DOWN, FH1_KEY_DOWN, FH1_KEY_LEFT, FH1_KEY_RIGHT,
-                                  FH1_KEY_LEFT, FH1_KEY_RIGHT, FH1_KEY_B, FH1_KEY_A };
+                                  FH1_KEY_LEFT, FH1_KEY_RIGHT, FH1_KEY_YELLOW, FH1_KEY_RED };
     static int at;
     for (int k = 0; k <= FH1_KEY_MENU; k++) {
         if (!key(k)) continue;
         at = k == code[at] ? at + 1 : k == code[0] ? 1 : 0;
         if (at == 10) {
             at = 0;
-            g_keys.edge &= ~(1u << FH1_KEY_A);                   // the A that ends it is not the menu's
+            g_keys.edge &= ~(1u << FH1_KEY_RED);                   // the A that ends it is not the menu's
             return true;
         }
     }
@@ -115,10 +124,19 @@ static bool konami(void)
 
 screen_t title_frame(const ui_t *u, uint32_t dt)
 {
-    if (s_story < 0 && konami()) {
+    if (s_story < 0 && !s_tests_on && konami()) {
         snd_play(S_CONFIRM, 220);
-        battle_show(&g_battle);
-        return SCR_LOAD;
+        memset(&s_tests, 0, sizeof(s_tests));
+        s_tests.title = "Testes";
+        s_tests.items[0] = "Desbloquear tudo";
+        s_tests.notes[0] = "salva";
+        s_tests.items[1] = "Batalha rápida";
+        s_tests.items[2] = "Campo de testes";
+        s_tests.items[3] = "Mostra dos heróis";
+        s_tests.items[4] = "Último golpe";
+        s_tests.notes[4] = "não salva";
+        s_tests.n = 5;
+        s_tests_on = true;
     }
     draw_back(u);
     text_centre(u, u->h / 4 - 10, "Táticas da Ilha", 0xf8d870, 2);
@@ -135,18 +153,47 @@ screen_t title_frame(const ui_t *u, uint32_t dt)
         ui_box(u, x, y, bw, bh);
         for (int k = 0; k < 4; k++) ui_text(u, x + 12, y + 10 + k * 13, s_pages[s_story][k], 0xe8e8f0);
         char l[24];
-        snprintf(l, sizeof(l), "%d/3 {A}", s_story + 1);
+        snprintf(l, sizeof(l), "%d/3 {RED}", s_story + 1);
         ui_hints(u, x + bw - 12 - ui_hints_width(l), y + bh - 14, l, 0x8a96b0);
-        if (key(FH1_KEY_A)) {
+        if (key(FH1_KEY_RED)) {
             snd_play(S_CONFIRM, 180);
             if (++s_story >= 3) s_story = -1;
-        } else if (key(FH1_KEY_B)) {
+        } else if (key(FH1_KEY_YELLOW)) {
             snd_play(S_DECLINE, 180);
             s_story = -1;
         }
         return SCR_TITLE;
     }
     int bw, bh;
+    if (s_tests_on) {
+        ui_menu_size(&s_tests, &bw, &bh);
+        ui_menu_draw(u, &s_tests, (u->w - bw) / 2, u->h - bh - 10, g_t);
+        const int r = ui_menu_key(&s_tests, menu_key());
+        if (r == UI_BACK) s_tests_on = false;
+        else if (r == 0) {                                 // a save with everything open: then Continuar
+            game_unlock();
+            s_tests_on = false;
+            title_enter();
+        } else if (r >= 1) {
+            s_tests_on = false;
+            if (r == 4) g_nosave = true;                  // nothing of this test is kept (until the game closes)
+            if (!game_saved()) game_unlock();             // the battles use the save's heroes
+            else game_load();
+            if (r == 1) battle_make(0, TIERS - 1, 0, &g_battle);   // Fogo, the third fase's first battle
+            else if (r == 2) battle_test(1, &g_battle);
+            else if (r == 3) battle_show(&g_battle);
+            else {                                        // every realm's first fase won but Fogo's boss; three heroes
+                for (int k = 0; k < REALMS; k++)
+                    for (int t = 0; t < TIERS; t++) g_save.won[k][t] = t ? 0 : (uint8_t)g_tier_len[0];
+                g_save.won[0][0] = (uint8_t)(g_tier_len[0] - 1);
+                for (int k = 0; k < ROSTER; k++) g_save.heroes[k].in_party = k < 3;
+                battle_make(0, 0, g_tier_len[0] - 1, &g_battle);
+                g_test_lasthit = true;
+            }
+            return SCR_LOAD;
+        }
+        return SCR_TITLE;
+    }
     if (s_title_ask) {                                    // a new game over the saved one: asked once more
         const int qw = 296, qh = 40, x = (u->w - qw) / 2, y = u->h / 2 - 4;
         ui_box(u, x, y, qw, qh);
@@ -182,6 +229,10 @@ screen_t title_frame(const ui_t *u, uint32_t dt)
         s_ask.items[1] = "Sim, apagar";
         s_ask.n = 2;
         s_title_ask = true;
+    }
+    if (id == T_DIFF) {
+        diff_next();
+        snprintf(s_diff_item, sizeof(s_diff_item), "Dificuldade: %s", diff_name());
     }
     if (id == T_STORY) s_story = 0;
     return id == T_QUIT ? SCR_QUIT : SCR_TITLE;
@@ -310,10 +361,10 @@ static void name_input(void)
         s_ky = (s_ky + dy[d] + KB_ROWS) % KB_ROWS;
         if (s_ky == KB_ROWS - 1 && s_kx > 3) s_kx = 3;
     }
-    if (key(FH1_KEY_B)) name_backspace();
-    if (key(FH1_KEY_X)) s_upper = !s_upper;
+    if (key(FH1_KEY_YELLOW)) name_backspace();
+    if (key(FH1_KEY_BLUE)) s_upper = !s_upper;
     if (key(FH1_KEY_START)) s_kx = 3, s_ky = KB_ROWS - 1;
-    if (!key(FH1_KEY_A)) return;
+    if (!key(FH1_KEY_RED)) return;
     if (s_ky < KB_ROWS - 1) {
         char l[4];
         kb_letter(s_kx, s_ky, l);
@@ -357,7 +408,7 @@ static void name_draw(const ui_t *u)
         ui_text(u, bx, y + 24 + 4 * 16 + 6, btn[i], on ? 0xf8d870 : 0xe0e0e8);
         bx += w8 + 6;
     }
-    ui_hints(u, x + 8, y + bh - 12, "{B} apaga {X} Aa {S} OK", 0x8a96b0);
+    ui_hints(u, x + 8, y + bh - 12, "{YELLOW} apaga {BLUE} Aa {S} OK", 0x8a96b0);
 }
 
 static void attrs_draw(const ui_t *u, const hero_t *h)
@@ -458,7 +509,7 @@ screen_t party_frame(const ui_t *u, uint32_t dt)
         } else ui_text(u, bx + 12, ry + 6, btn[k].s, 0xc0c0c8);
         bx += bw + gap;
     }
-    ui_hints(u, 6, u->h - 12, s_card < ROSTER ? "{A} editar  {B} título" : "{A} ok  {LR} trocar  {B} título", 0x8a96b0);
+    ui_hints(u, 6, u->h - 12, s_card < ROSTER ? "{RED} editar  {YELLOW} título" : "{RED} ok  {LR} trocar  {YELLOW} título", 0x8a96b0);
 
     switch (s_ps) {
     case PS_CARDS:
@@ -468,7 +519,7 @@ screen_t party_frame(const ui_t *u, uint32_t dt)
         if ((g_keys.dir == FART_SE || g_keys.dir == FART_NW) && s_card >= ROSTER) s_card = s_card == ROSTER ? CARD_SHOP : ROSTER;
         if (g_keys.dir == FART_SW && s_card < ROSTER) s_card = ROSTER;
         if (g_keys.dir == FART_NE && s_card >= ROSTER) s_card = 0;
-        if (key(FH1_KEY_A)) {
+        if (key(FH1_KEY_RED)) {
             if (s_card < ROSTER) open_pmenu();
             else if (s_card == CARD_SHOP) {
                 snd_play(S_CONFIRM, 200);
@@ -479,7 +530,7 @@ screen_t party_frame(const ui_t *u, uint32_t dt)
                 return SCR_REALM;
             }
         }
-        if (key(FH1_KEY_B)) {
+        if (key(FH1_KEY_YELLOW)) {
             snd_play(S_DECLINE, 200);
             return SCR_TITLE;
         }
@@ -521,7 +572,7 @@ screen_t party_frame(const ui_t *u, uint32_t dt)
         break;
     }
     case PS_ATTRS:
-        if (key(FH1_KEY_B) || key(FH1_KEY_A)) s_ps = PS_MENU;
+        if (key(FH1_KEY_YELLOW) || key(FH1_KEY_RED)) s_ps = PS_MENU;
         break;
     case PS_NAME:
         name_input();
@@ -610,15 +661,15 @@ screen_t realm_frame(const ui_t *u, uint32_t dt)
     ui_text(u, 14, by + 30, rm->about[1], 0xe0e0e8);
     snprintf(l, sizeof(l), "Criaturas fracas contra %s", g_elements[el_weakness(rm->element)].name);
     ui_text(u, 14, by + 46, l, 0x9fb0d0);
-    ui_hints(u, 6, u->h - 12, "{A} entrar  {LR} reino  {B} equipe", 0x8a96b0);
+    ui_hints(u, 6, u->h - 12, "{RED} entrar  {LR} reino  {YELLOW} equipe", 0x8a96b0);
 
     if (g_keys.dir == FART_SE) g_save.realm = (uint8_t)((sel + 1) % REALMS), snd_play(S_HOVER, 160);
     if (g_keys.dir == FART_NW) g_save.realm = (uint8_t)((sel + REALMS - 1) % REALMS), snd_play(S_HOVER, 160);
-    if (key(FH1_KEY_B)) {
+    if (key(FH1_KEY_YELLOW)) {
         snd_play(S_DECLINE, 200);
         return SCR_PARTY;
     }
-    if (key(FH1_KEY_A)) {
+    if (key(FH1_KEY_RED)) {
         snd_play(S_CONFIRM, 200);
         return SCR_PICK;
     }
@@ -734,7 +785,7 @@ screen_t pick_frame(const ui_t *u, uint32_t dt)
     coin_icon(u, bx + 12, u->h - 31);
     snprintf(l, sizeof(l), "até %d   %s", coins, s_node < won ? "(vencida)" : b.map == MAP_FIXED ? "(arena)" : "(terreno novo)");
     ui_text(u, bx + 28, u->h - 30, l, 0xc8c8d0);
-    ui_hints(u, 6, u->h - 12, "{A} lutar {LR} batalha {UD} fase {B} reinos", 0x8a96b0);
+    ui_hints(u, 6, u->h - 12, "{RED} lutar {LR} batalha {UD} fase {YELLOW} reinos", 0x8a96b0);
 
     if (g_keys.dir == FART_SE && s_node < open_upto(r, t)) s_node++, snd_play(S_HOVER, 160);
     if (g_keys.dir == FART_NW && s_node > 0) s_node--, snd_play(S_HOVER, 160);
@@ -746,11 +797,11 @@ screen_t pick_frame(const ui_t *u, uint32_t dt)
             snd_play(S_HOVER, 160);
         } else snd_play(S_DENIED, 160);
     }
-    if (key(FH1_KEY_B)) {
+    if (key(FH1_KEY_YELLOW)) {
         snd_play(S_DECLINE, 200);
         return SCR_REALM;
     }
-    if (key(FH1_KEY_A)) {
+    if (key(FH1_KEY_RED)) {
         snd_play(S_CONFIRM, 200);
         g_battle = b;
         return SCR_LOAD;
@@ -902,7 +953,7 @@ screen_t shop_frame(const ui_t *u, uint32_t dt)
         snprintf(l, sizeof(l), "Tem %d", g_save.bag[gi]);
         ui_text(u, dx + 6, ly + 138, l, 0xc8c8d0);
     }
-    ui_hints(u, 8, u->h - 12, "{A} ok  {LR} comprar/vender  {B} equipe", 0x8a96b0);
+    ui_hints(u, 8, u->h - 12, "{RED} ok  {LR} comprar/vender  {YELLOW} equipe", 0x8a96b0);
     if (s_msg[0] && g_t < s_msg_until) {
         ui_box(u, (u->w - len8(s_msg) - 16) / 2, u->h / 2 - 10, len8(s_msg) + 16, 20);
         ui_text(u, (u->w - len8(s_msg)) / 2, u->h / 2 - 4, s_msg, 0xffd080);

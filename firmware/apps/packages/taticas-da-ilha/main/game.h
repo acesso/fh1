@@ -109,6 +109,7 @@ void game_load(void);
 bool game_saved(void);               // a game saved for player 1's user (the title's Continuar)
 void game_store(void);
 extern bool g_nosave;
+extern bool g_test_lasthit;          // the tests' "último golpe": the next battle set up for its last blow (battle.c)
 int xp_next(int level);              // XP to reach the next level
 bool hero_gain(hero_t *h, int xp);   // true if it levelled up
 int hero_hp_max(const hero_t *h);
@@ -228,6 +229,15 @@ extern result_t g_result;
 extern fart_t g_art;
 extern uint32_t g_t;                 // ms since start
 extern bool g_info;
+// Difficulty (the title's menu, saved): the button lights' windows in battle (spells, critical strikes, defence).
+enum { DIFF_EASY, DIFF_NORMAL, DIFF_HARD, DIFFS };
+extern int g_diff;
+void diff_load(void);
+// A save with everything open, for trying the game out: the four heroes at level 10 in the party, every realm's
+// first two fases won (the third open), coins; written for player 1's user.
+void game_unlock(void);
+void diff_next(void);
+const char *diff_name(void);
 void draw_back(const ui_t *u);       // the menu screens' background
 void hero_sprite(const ui_t *u, int cls, int x, int y, int dir);   // a hero standing, feet at (x, y)
 // A hero as it is equipped (armour over its body, its weapon in hand), feet at (x, y): walking in place or

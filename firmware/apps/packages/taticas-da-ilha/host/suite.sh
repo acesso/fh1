@@ -4,9 +4,9 @@
 #
 #   host/suite.sh [--device] [GROUP...]      from the package's folder; no group: quick; "all": every group
 #
-# Groups: views water scenery float facing cutaway effects fx spells overlays boss colors summary party4 show grow stress
+# Groups: views water scenery float facing cutaway effects fx spells chain overlays boss colors summary party4 show grow lasthit stress
 # (host/tests/GROUP.script), and regress (the older host scripts). Sets: quick = views scenery float facing
-# effects; engine = views water scenery float facing effects stress; game = fx spells overlays boss colors summary
+# effects; engine = views water scenery float facing effects stress; game = fx spells chain overlays boss colors summary
 # party4 show grow regress. Each group writes its screenshots and a contact sheet (sheet.png) to host/out/suite/GROUP/ and fails on
 # a write outside the frame (guard), a command the game did not take, a layer that differs from a full build
 # ("check: layer differs"), a layer check that never reported, or a crash.
@@ -20,10 +20,10 @@ groups="$*"
 expand() {
     for g in "$@"; do
         case $g in
-        all) echo views water scenery float facing cutaway effects fx spells overlays boss colors summary party4 show grow stress regress ;;
+        all) echo views water scenery float facing cutaway effects fx spells chain overlays boss colors summary party4 show grow lasthit stress regress ;;
         quick) echo views scenery float facing effects ;;
         engine) echo views water scenery float facing cutaway effects stress ;;
-        game) echo fx spells overlays boss colors summary party4 show grow regress ;;
+        game) echo fx spells chain overlays boss colors summary party4 show grow lasthit regress ;;
         *) echo "$g" ;;
         esac
     done
@@ -39,6 +39,7 @@ for g in $groups; do
         scripts="host/realms.script host/effects.script host/actions.script host/elemental.script host/flow.script host/target.script host/edge.script"
         [ $device = 1 ] && { echo "regress: PC only"; continue; }
     else
+        [ "$g" = chain ] && [ $device = 1 ] && { echo "chain: PC only (cues: the host's)"; continue; }
         scripts=host/tests/$g.script
         [ -f "$scripts" ] || { echo "$g: no such group"; failed=1; continue; }
     fi

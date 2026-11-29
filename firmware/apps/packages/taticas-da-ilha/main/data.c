@@ -667,6 +667,7 @@ bool game_saved(void)
 }
 
 bool g_nosave;                                  // development: nothing is written (dev command "nosave")
+bool g_test_lasthit;
 // Saved into player 1's user's folder: only while that is still whose progress this is (another user who has just
 // taken the controller over gets their own, loaded by the main loop).
 void game_store(void)

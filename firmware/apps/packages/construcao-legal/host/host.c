@@ -136,9 +136,9 @@ int fh1_px_key(uint16_t *px, int w, int h, int x, int y, int key)
     static const char *const names[4][4] = { { "", "", "", "" }, { "B", "A", "Y", "X" }, { "A", "B", "X", "Y" }, { "O", "x", "^", "#" } };
     static const uint32_t ink[4][4] = { { 0 }, { 0xe5302c, 0x5cc23a, 0xf4c21f, 0x3a78e0 }, { 0xffffff, 0xffffff, 0xffffff, 0xffffff },
                                         { 0xff5a5a, 0x5a8cff, 0x3cd4a0, 0xf07cc0 } };
-    const bool face = key >= FH1_KEY_A && key <= FH1_KEY_Y;
+    const bool face = key >= FH1_KEY_RED && key <= FH1_KEY_GREEN;
     const int cw = face ? 11 : key >= 100 ? 11 : 13;
-    const uint32_t bg = face ? (s_style ? 0x26282c : caps[key - FH1_KEY_A]) : key >= 100 ? 0x6a6f78 : key == FH1_KEY_MENU ? 0x26282c : 0xf2f2f2;
+    const uint32_t bg = face ? (s_style ? 0x26282c : caps[key - FH1_KEY_RED]) : key >= 100 ? 0x6a6f78 : key == FH1_KEY_MENU ? 0x26282c : 0xf2f2f2;
     const uint16_t f = (uint16_t)(((bg >> 8) & 0xF800) | ((bg >> 5) & 0x07E0) | ((bg >> 3) & 0x001F));
     for (int yy = 0; yy < 11; yy++)
         for (int xx = 0; xx < cw; xx++) {
@@ -146,7 +146,7 @@ int fh1_px_key(uint16_t *px, int w, int h, int x, int y, int key)
             if (dx * dx + dy * dy <= 121 && x + xx >= 0 && x + xx < w && y + yy >= 0 && y + yy < h)
                 px[(y + yy) * w + x + xx] = dx * dx + dy * dy > 81 ? 0x0841 : f;
         }
-    if (face && s_style) fh1_px_text(px, w, h, x + 2, y + 2, names[s_style][key - FH1_KEY_A], ink[s_style][key - FH1_KEY_A], 1);
+    if (face && s_style) fh1_px_text(px, w, h, x + 2, y + 2, names[s_style][key - FH1_KEY_RED], ink[s_style][key - FH1_KEY_RED], 1);
     else if (!face) fh1_px_text(px, w, h, x + 3, y + 2, key == FH1_KEY_START ? ">" : key == FH1_KEY_SELECT ? "-" : key == 100 ? "<" : key == 101 ? "^" : "=", 0x101010, 1);
     return x + cw;
 }
@@ -228,6 +228,11 @@ bool fh1_screen_open(uint32_t p, fh1_frame_fn f, void (*c)(void *), void *u) { s
 int app_main(int argc, char *argv[]);
 bool dev_command(const char *line);
 bool fh1_dev_command(char *out, size_t n) { return false; }
+// The button lights (SDK 0.12): none on the PC.
+uint32_t fh1_lights_available(void) { return 0; }
+void fh1_lights_set(uint32_t on) { (void)on; }
+void fh1_lights_auto(void) {}
+void fh1_lights_blink(uint32_t l, int t, int on, int off) { (void)l; (void)t; (void)on; (void)off; }
 
 #define W 320
 #define H 240

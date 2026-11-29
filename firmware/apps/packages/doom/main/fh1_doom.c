@@ -203,7 +203,7 @@ int I_RegisterSong(const void *data, size_t len) { return 0; }
 void I_SetMusicVolume(int volume) {}
 
 // ── Input: the FH1's keys and player 1's controller, as Doom's keys ──
-// D-pad: walk and turn; A: fire (and pick in menus); B: use, open (and back in menus); X: run; Y: next weapon;
+// D-pad: walk and turn; red: fire (and pick in menus); yellow: use, open (and back in menus); blue: run; green: next weapon;
 // L1 / R1: strafe; Start: Doom's menu; Select: the map. The left stick walks and turns as the D-pad does.
 
 static uint32_t s_prev;
@@ -213,6 +213,8 @@ void I_StartTic(void)
     uint32_t down = 0;
     for (int k = 0; k <= FH1_KEY_SELECT; k++)
         if (fh1_input_is_down(k)) down |= 1u << k;
+    if (fh1_input_is_down(FH1_KEY_L1)) down |= 1u << 16;          // the FH1's own shoulders, or any source's
+    if (fh1_input_is_down(FH1_KEY_R1)) down |= 1u << 17;
     fh1_pad_t pad;
     if (fh1_pad(0, &pad)) {
         if (pad.buttons & FH1_PAD_BTN_L1) down |= 1u << 16;
@@ -224,9 +226,9 @@ void I_StartTic(void)
     }
     const struct { uint32_t bit; int *key; } map[] = {
         { 1u << FH1_KEY_UP, &key_up }, { 1u << FH1_KEY_DOWN, &key_down }, { 1u << FH1_KEY_LEFT, &key_left },
-        { 1u << FH1_KEY_RIGHT, &key_right }, { 1u << FH1_KEY_A, &key_fire }, { 1u << FH1_KEY_A, &key_enter },
-        { 1u << FH1_KEY_B, &key_use }, { 1u << FH1_KEY_B, &key_backspace }, { 1u << FH1_KEY_X, &key_speed },
-        { 1u << FH1_KEY_Y, &key_weapontoggle }, { 1u << FH1_KEY_START, &key_escape },
+        { 1u << FH1_KEY_RIGHT, &key_right }, { 1u << FH1_KEY_RED, &key_fire }, { 1u << FH1_KEY_RED, &key_enter },
+        { 1u << FH1_KEY_YELLOW, &key_use }, { 1u << FH1_KEY_YELLOW, &key_backspace }, { 1u << FH1_KEY_BLUE, &key_speed },
+        { 1u << FH1_KEY_GREEN, &key_weapontoggle }, { 1u << FH1_KEY_START, &key_escape },
         { 1u << FH1_KEY_SELECT, &key_map }, { 1u << 16, &key_strafeleft }, { 1u << 17, &key_straferight },
     };
     const uint32_t changed = down ^ s_prev;
@@ -508,7 +510,7 @@ static int frame(uint8_t *px, int w, int h, uint32_t dt, void *user)
     }
     case ST_FAIL:
         text_screen(px, w, h, "DOOM", "Erro:", s_msg);
-        return fh1_input_is_down(FH1_KEY_B) ? FH1_FRAME_END : FH1_FRAME_SHOW;
+        return fh1_input_is_down(FH1_KEY_YELLOW) ? FH1_FRAME_END : FH1_FRAME_SHOW;
     default:
         return FH1_FRAME_END;
     }

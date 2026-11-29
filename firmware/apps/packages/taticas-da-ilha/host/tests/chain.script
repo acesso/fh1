@@ -1,0 +1,49 @@
+# A spell cast level by level (the lights, as the PC's host answers them: "cues N" hits the next N, then misses):
+# level k is k lights. Nara (Mago, level 10: top level 3) casts Fogo hitting 1 + 2 lights then missing (level 2, 3 PM),
+# Onda hitting all 1 + 2 + 3 (Perfeito!, 4 PM), Rocha missing the first (level 0: a quarter of it, 1 PM). PC only:
+# the FH1 times real lights.
+nosave
+unlock
+inparty 2 0
+inparty 3 1
+go 0 0 0
+wait 120
+place 2 6 4 0
+place 3 8 3 2
+wait 5
+cues 3
+act 2 1 0 3
+wait 22
+shot a0
+wait 12
+shot a1
+wait 12
+shot a2
+wait 12
+shot a3
+wait 12
+shot a4
+wait 12
+shot a5
+wait 40
+log
+cues -1
+act 2 1 1 3
+wait 34
+shot b0
+wait 25
+shot b1
+wait 25
+shot b2
+wait 25
+shot b3
+wait 70
+log
+cues 0
+act 2 1 2 4
+wait 40
+shot c0
+wait 40
+shot c1
+wait 40
+log

@@ -90,6 +90,10 @@ bool world_init(world_t *w, fart_t *art)
         const int k = fart_image(art, n);
         w->pal_ok = k >= 0 && fart_unpack(&art->img[k], w->pal[i], mask, 4);
     }
+    // A 2 x 2 building's sides (fh1model.py's pal.big): four reference colours each, N, E, S, W on screen.
+    const int sk = fart_image(art, "pal.big");
+    uint8_t mask16[16];
+    w->side_ok = w->pal_ok && sk >= 0 && fart_unpack(&art->img[sk], w->side_key, mask16, 16);
     // Flags: the engine's, in the roofs' colours (the towers' blue, green, red, wood).
     flag_load(&w->flag, art, "flag");
     for (int i = 0; i < 4 && w->pal_ok; i++) w->flag_col[i][0] = w->pal[i][2], w->flag_col[i][1] = w->pal[i][3];
@@ -161,11 +165,12 @@ int world_obj_image(world_t *w, int obj, int ovar)
     case O_TREE: snprintf(n, sizeof(n), "tree.%d", 1 + ovar % 4); break;
     case O_STONE: snprintf(n, sizeof(n), "stone.%d", 1 + ovar % 4); break;
     case O_TUFT: snprintf(n, sizeof(n), "tuft.%d", 1 + ovar % 9); break;
-    case O_HOUSE: case O_SMITH: return FART_NONE;            // drawn from their pieces (house_parts)
+    case O_HOUSE: case O_SMITH: case O_TENT: return FART_NONE;   // drawn from their pieces (house_parts, tent_parts)
     case O_MILL: snprintf(n, sizeof(n), "mill.%d", 1 + (ovar & 3)); break;
     case O_WALL: snprintf(n, sizeof(n), "wall.%c", ((ovar >> 2) ^ s_view) & 1 ? 'v' : 'u'); break;          // alone (joined: resolve)
     case O_TOWER: snprintf(n, sizeof(n), "tower.%s.%d", roof[(ovar >> 4) & 3], 1 + (ovar & 15) % 9); break;
     case O_STAIR: snprintf(n, sizeof(n), "st%d", (ovar + s_view) & 3); break;   // climbing that way on screen
+    case O_FIRE: snprintf(n, sizeof(n), "fire.%s", ovar & 1 ? "rocks" : "wood"); break;
     default: return FART_NONE;
     }
     const int i = fart_image(w->art, n);
@@ -342,7 +347,7 @@ static void link(world_t *w, int c, int r, int k, bool on)
     y->var = (uint8_t)(sy ? JOINED | sy : 0);
 }
 
-// A 2 x 2 house of one kind (a building of exactly four houses in a square, the same walls and roof): its four cells.
+// A 2 x 2 house (a building of exactly four houses in a square, in any colours): its four cells.
 static bool big_house(world_t *w, int c, int r, int *gc, int *gr)
 {
     const cell_t *x = world_cell(w, c, r);
@@ -355,9 +360,56 @@ static bool big_house(world_t *w, int c, int r, int *gc, int *gr)
     }
     for (int i = 0; i < 4; i++) {
         const cell_t *y = world_cell(w, gc[i], gr[i]);
-        if (gc[i] > a + 1 || gr[i] > b + 1 || y->obj != O_HOUSE || (y->ovar & 0x1c) != (x->ovar & 0x1c)) return false;
+        if (gc[i] > a + 1 || gr[i] > b + 1 || y->obj != O_HOUSE) return false;
     }
     return true;
+}
+
+// Four tents in a square that is not part of a bigger block of tents (no two tents side by side beyond any of its
+// sides): a pavilion. Its cells (the top-left first, then across and down).
+static bool tent_at(world_t *w, int c, int r)
+{
+    return world_inside(c, r) && world_cell(w, c, r)->obj == O_TENT;
+}
+bool world_big_tent(world_t *w, int c, int r, int *gc, int *gr)
+{
+    if (!tent_at(w, c, r)) return false;
+    for (int q = 0; q < 4; q++) {
+        const int a = c - (q & 1), b = r - (q >> 1);
+        bool ok = true;
+        for (int k = 0; k < 4 && ok; k++) ok = tent_at(w, a + (k & 1), b + (k >> 1));
+        if (!ok) continue;
+        if ((tent_at(w, a - 1, b) && tent_at(w, a - 1, b + 1)) || (tent_at(w, a + 2, b) && tent_at(w, a + 2, b + 1)) ||
+            (tent_at(w, a, b - 1) && tent_at(w, a + 1, b - 1)) || (tent_at(w, a, b + 2) && tent_at(w, a + 1, b + 2)))
+            continue;
+        if (gc && gr)
+            for (int k = 0; k < 4; k++) gc[k] = a + (k & 1), gr[k] = b + (k >> 1);
+        return true;
+    }
+    return false;
+}
+
+// A cell's palette (w->pal): a house's walls and roof; a smithy's roof on wooden walls; a tent's cloth (as a roof).
+static int pal_of(const cell_t *x)
+{
+    return (x->obj == O_HOUSE ? ((x->ovar >> 4) & 1) * 4 : 0) + ((x->ovar >> 2) & 3);
+}
+
+// A 2 x 2 building's sides in its parents' colours (w->side_to): each side on screen takes a parent's palette, going
+// round the square: the world's N side the NE cell's, E the SE's, S the SW's, W the NW's.
+static void sides_of(world_t *w, const int *gc, const int *gr)
+{
+    int a = gc[0], b = gr[0];
+    for (int i = 1; i < 4; i++) {
+        if (gc[i] < a) a = gc[i];
+        if (gr[i] < b) b = gr[i];
+    }
+    static const int8_t pc[4] = { 1, 1, 0, 0 }, pr[4] = { 0, 1, 1, 0 };
+    for (int d = 0; d < 4; d++) {
+        const int k = (d - s_view) & 3;                          // the screen's side d is the world's k
+        const int p = pal_of(world_cell(w, a + pc[k], b + pr[k]));
+        for (int j = 0; j < 4; j++) w->side_to[d * 4 + j] = w->pal[p][j];
+    }
 }
 
 // A castle's 2 x 2 keep: four plain walls (or with windows) whose top is at one level, in a square that is not part of
@@ -433,13 +485,14 @@ static int house_parts(world_t *w, int c, int r, uint16_t *ims, int *n)
 {
     const cell_t *x = world_cell(w, c, r);
     // Its colours: the pieces are drawn in reference colours, swapped for its walls' and roof's (w->pal).
-    const int8_t pal = (int8_t)((x->obj == O_SMITH ? 0 : ((x->ovar >> 4) & 1) * 4) + ((x->ovar >> 2) & 3));
+    const int8_t pal = (int8_t)pal_of(x);
     int gc[GROUP_MAX], gr[GROUP_MAX];
-    if (big_house(w, c, r, gc, gr)) {
+    if (big_house(w, c, r, gc, gr)) {                            // each side its parent's colours
         const int f = deepest(gc, gr, 4);
         if (gc[f] == c && gr[f] == r) {
             const int i = named(w, "big%d", (x->var & UPPER) != 0);
-            if (i != FART_NONE) w->part_pal[*n] = pal, ims[(*n)++] = (uint16_t)i;
+            sides_of(w, gc, gr);
+            if (i != FART_NONE) w->part_pal[*n] = w->side_ok ? 16 : pal, ims[(*n)++] = (uint16_t)i;
         }
         return 0;
     }
@@ -769,7 +822,10 @@ bool world_walkable(world_t *w, float u, float v)
     float in;
     switch (x->obj) {
     case O_NONE: case O_TUFT: case O_STAIR: return true;
-    case O_HOUSE: case O_SMITH: case O_MILL: in = 0.18f; break;
+    case O_HOUSE: case O_SMITH: case O_MILL: case O_TENT:
+        if (x->obj == O_TENT && world_big_tent(w, c, r, NULL, NULL)) return false;   // a pavilion: walked into (cl.c)
+        in = 0.18f;
+        break;
     case O_WALL: if (wall_is_gate(w, c, r)) return true; in = 0; break;      // through a gate; walls join up
     case O_TOWER: in = 0; break;
     case O_STONE: in = 0.2f; break;
@@ -834,6 +890,20 @@ static int thing_parts(world_t *w, int c, int r, uint16_t *ims, int *dxs, int *d
         house_parts(w, c, r, ims, &n);
         return n;
     }
+    if (x->obj == O_TENT) {                                      // alone: turned to its opening; four: a pavilion
+        int gc[4], gr[4], i;
+        if (world_big_tent(w, c, r, gc, gr)) {
+            const int f = deepest(gc, gr, 4);
+            if (gc[f] != c || gr[f] != r) return 0;
+            sides_of(w, gc, gr);
+            i = named(w, "btent");
+            if (i != FART_NONE) w->part_pal[n] = w->side_ok ? 16 : (int8_t)pal_of(x), ims[n++] = (uint16_t)i;
+            return n;
+        }
+        i = named(w, "tent%d", (x->ovar + s_view) & 3);
+        if (i != FART_NONE) w->part_pal[n] = (int8_t)pal_of(x), ims[n++] = (uint16_t)i;
+        return n;
+    }
     if (x->obj == O_WALL) {                                      // a keep: each cell its piece, the front one its door
         int gc[4], gr[4], L;
         if (keep_at(w, c, r, false, gc, gr, &L)) {
@@ -888,7 +958,8 @@ static int thing_parts(world_t *w, int c, int r, uint16_t *ims, int *dxs, int *d
 static void map_part(world_t *w, int i)
 {
     const int p = w->part_pal[i];
-    if (p >= 8 && w->flag.n) fart_map(w->flag.key, w->flag_col[p - 8], 2);
+    if (p == 16) fart_map(w->side_key, w->side_to, 16);
+    else if (p >= 8 && w->flag.n) fart_map(w->flag.key, w->flag_col[p - 8], 2);
     else if (p >= 0 && p < 8 && w->pal_ok) fart_map(w->pal_key, w->pal[p], 4);
     else fart_map(NULL, NULL, 0);
 }
@@ -1272,7 +1343,8 @@ void world_ghost(world_t *w, uint16_t *px, int pw, int ph, int camx, int camy, i
     if (obj == O_WALL || obj == O_HOUSE) x->var = (uint8_t)var;
     x->obj_img = obj == O_WALL ? (uint16_t)wall_image_at(w, c, r, 0, ovar & 3) : (uint16_t)world_obj_image(w, obj, ovar);
     int gc[GROUP_MAX], gr[GROUP_MAX];
-    const bool four = (obj == O_WALL && keep_at(w, c, r, true, gc, gr, NULL)) || (obj == O_HOUSE && big_house(w, c, r, gc, gr));
+    const bool four = (obj == O_WALL && keep_at(w, c, r, true, gc, gr, NULL)) || (obj == O_HOUSE && big_house(w, c, r, gc, gr)) ||
+                      (obj == O_TENT && world_big_tent(w, c, r, gc, gr));
     if (four) {
         cell_t mates[4];
         for (int i = 0; i < 4; i++) {
@@ -1280,7 +1352,7 @@ void world_ghost(world_t *w, uint16_t *px, int pw, int ph, int camx, int camy, i
             mates[i] = *y;
             if (y == x) continue;
             if (obj == O_WALL) y->var = (uint8_t)((y->var & ~0x7c) | (x->var & 0x7c)), y->ovar = (uint8_t)((y->ovar & ~0x18) | (x->ovar & 0x18));
-            else y->var = (uint8_t)((y->var & ~UPPER) | (x->var & UPPER));
+            else if (obj == O_HOUSE) y->var = (uint8_t)((y->var & ~UPPER) | (x->var & UPPER));
         }
         const int f = deepest(gc, gr, 4);
         int dc = gc[f], dr = gr[f];
@@ -1379,6 +1451,11 @@ bool world_building(world_t *w, int c, int r, building_t *b)
         n = 4;
         b->floors = STACK_TOWER(x) ? 2 : 1;
         b->roof = (x->ovar >> 3) & 3;
+    } else if (x->obj == O_TENT) {
+        if (!world_big_tent(w, c, r, gc, gr)) return false;     // a tent alone is slept in, not gone into
+        b->kind = B_TENT;
+        b->open = true;
+        n = 4;
     } else if (x->obj == O_HOUSE && big_house(w, c, r, gc, gr)) {
         b->kind = B_BIG;
         b->open = true;

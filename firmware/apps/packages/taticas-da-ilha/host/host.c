@@ -29,6 +29,63 @@ static void *s_user;
 static const char *s_dir = ".";
 
 uint32_t fh1_millis(void) { return s_ms; }
+
+// Settings (SDK 0.4): a few keys, in memory.
+static char s_set_k[8][32], s_set_v[8][128];
+bool fh1_setting_get(const char *key, char *value, size_t n)
+{
+    for (int i = 0; i < 8; i++)
+        if (!strcmp(s_set_k[i], key)) return snprintf(value, n, "%s", s_set_v[i]) >= 0;
+    return false;
+}
+bool fh1_setting_set(const char *key, const char *value)
+{
+    for (int i = 0; i < 8; i++)
+        if (!s_set_k[i][0] || !strcmp(s_set_k[i], key)) {
+            snprintf(s_set_k[i], sizeof(s_set_k[i]), "%s", key);
+            snprintf(s_set_v[i], sizeof(s_set_v[i]), "%s", value);
+            return true;
+        }
+    return false;
+}
+
+// The button lights (SDK 0.12): none on the PC, but cues are timed as the firmware does, and a script decides how
+// they are answered ("cues N": the next N are hit a third of the way into their window, then missed; -1: all hit).
+static int s_cue_hits = -1;
+static uint32_t s_cue_on, s_cue_off;                     // when the light comes on and goes off (ms)
+static int s_cue_state = 0;                              // FH1_CUE_*
+uint32_t fh1_lights_available(void) { return 0; }
+void fh1_lights_set(uint32_t on) { (void)on; }
+void fh1_lights_auto(void) {}
+void fh1_lights_blink(uint32_t l, int t, int on, int off) { (void)l; (void)t; (void)on; (void)off; }
+void fh1_lights_cue(uint32_t light, uint32_t delay_ms, uint32_t window_ms)
+{
+    (void)light;
+    s_cue_on = s_ms + delay_ms;
+    s_cue_off = s_cue_on + window_ms;
+    const bool hit = s_cue_hits != 0;
+    if (s_cue_hits > 0) s_cue_hits--;
+    s_cue_state = hit ? FH1_CUE_WAITING : -FH1_CUE_WAITING;   // (negative: this one is missed)
+    printf("cue: %s, in %u ms, %u ms window\n", hit ? "hit" : "miss", (unsigned)delay_ms, (unsigned)window_ms);
+}
+int fh1_lights_cue_result(int *offset_ms)
+{
+    const bool hit = s_cue_state > 0;
+    if (!s_cue_state) return FH1_CUE_NONE;
+    if (s_ms < s_cue_on) return FH1_CUE_WAITING;
+    const uint32_t at = s_cue_on + (s_cue_off - s_cue_on) / 3;
+    if (hit && s_ms >= at) {
+        if (offset_ms) *offset_ms = (int)(at - s_cue_on);
+        s_cue_state = 0;
+        return FH1_CUE_HIT;
+    }
+    if (!hit && s_ms >= s_cue_off) {
+        s_cue_state = 0;
+        return FH1_CUE_MISS;
+    }
+    return FH1_CUE_OPEN;
+}
+void fh1_lights_cue_cancel(void) { s_cue_state = 0; }
 bool fh1_input_is_down(int k) { return s_keys & (1u << k); }
 int fh1_px_text(uint16_t *px, int w, int h, int x, int y, const char *text, uint32_t rgb, int scale)
 {
@@ -87,9 +144,9 @@ int fh1_px_key(uint16_t *px, int w, int h, int x, int y, int key)
     static const char *const names[4][4] = { { "", "", "", "" }, { "B", "A", "Y", "X" }, { "A", "B", "X", "Y" }, { "O", "x", "^", "#" } };
     static const uint32_t ink[4][4] = { { 0 }, { 0xe5302c, 0x5cc23a, 0xf4c21f, 0x3a78e0 }, { 0xffffff, 0xffffff, 0xffffff, 0xffffff },
                                         { 0xff5a5a, 0x5a8cff, 0x3cd4a0, 0xf07cc0 } };
-    const bool face = key >= FH1_KEY_A && key <= FH1_KEY_Y;
+    const bool face = key >= FH1_KEY_RED && key <= FH1_KEY_GREEN;
     const int cw = face ? 11 : key >= 100 ? 11 : 13;
-    const uint32_t bg = face ? (s_style ? 0x26282c : caps[key - FH1_KEY_A]) : key >= 100 ? 0x6a6f78 : key == FH1_KEY_MENU ? 0x26282c : 0xf2f2f2;
+    const uint32_t bg = face ? (s_style ? 0x26282c : caps[key - FH1_KEY_RED]) : key >= 100 ? 0x6a6f78 : key == FH1_KEY_MENU ? 0x26282c : 0xf2f2f2;
     const uint16_t f = (uint16_t)(((bg >> 8) & 0xF800) | ((bg >> 5) & 0x07E0) | ((bg >> 3) & 0x001F));
     for (int yy = 0; yy < 11; yy++)
         for (int xx = 0; xx < cw; xx++) {
@@ -97,7 +154,7 @@ int fh1_px_key(uint16_t *px, int w, int h, int x, int y, int key)
             if (dx * dx + dy * dy <= 121 && x + xx >= 0 && x + xx < w && y + yy >= 0 && y + yy < h)
                 px[(y + yy) * w + x + xx] = dx * dx + dy * dy > 81 ? 0x0841 : f;
         }
-    if (face && s_style) fh1_px_text(px, w, h, x + 2, y + 2, names[s_style][key - FH1_KEY_A], ink[s_style][key - FH1_KEY_A], 1);
+    if (face && s_style) fh1_px_text(px, w, h, x + 2, y + 2, names[s_style][key - FH1_KEY_RED], ink[s_style][key - FH1_KEY_RED], 1);
     else if (!face) fh1_px_text(px, w, h, x + 3, y + 2, key == FH1_KEY_START ? ">" : key == FH1_KEY_SELECT ? "-" : key == 100 ? "<" : key == 101 ? "^" : "=", 0x101010, 1);
     return x + cw;
 }
@@ -276,6 +333,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(cmd, "wait") && sscanf(line, "%*s %d", &n[0]) == 1) frames(n[0]);
         else if (!strcmp(cmd, "shot") && sscanf(line, "%*s %63s", a) == 1) shot(a);
         else if (!strcmp(cmd, "log")) battle_debug();
+        else if (!strcmp(cmd, "cues") && sscanf(line, "%*s %d", &n[0]) == 1) s_cue_hits = n[0] < 0 ? -1 : n[0];
         else if (!strcmp(cmd, "user") && sscanf(line, "%*s %23s", s_player) == 1) {
         } else if (!strcmp(cmd, "pad") && sscanf(line, "%*s %63s", a) == 1)
             s_style = !strcmp(a, "xbox") ? 1 : !strcmp(a, "nintendo") ? 2 : !strcmp(a, "ps") ? 3 : 0;
