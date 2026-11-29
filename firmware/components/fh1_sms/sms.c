@@ -317,7 +317,8 @@ void fh1_sms_play(fh1_sms_t *s, fh1_sms_mode_t mode, fh1_sms_result_t *res)
     s->draw = (mode == FH1_SMS_PLAY);
     s->shown = 0;
     for (;;) {
-        bool menu = fh1_input_is_down(FH1_KEY_MENU);
+        // Menu (leave, asked first) or L1 / R1 (the options): the game stops here, its caller sees which.
+        bool menu = fh1_input_is_down(FH1_KEY_MENU) || fh1_input_is_down(FH1_KEY_L1) || fh1_input_is_down(FH1_KEY_R1);
         if (menu && !menu_was_down && mode == FH1_SMS_PLAY) break;
         menu_was_down = menu;
         // The system wants the screen (an event's overlay: playing only) or is shutting down.
@@ -328,16 +329,16 @@ void fh1_sms_play(fh1_sms_t *s, fh1_sms_mode_t mode, fh1_sms_result_t *res)
         if (fh1_input_is_down(FH1_KEY_DOWN)) input.pad[0] |= INPUT_DOWN;
         if (fh1_input_is_down(FH1_KEY_LEFT)) input.pad[0] |= INPUT_LEFT;
         if (fh1_input_is_down(FH1_KEY_RIGHT)) input.pad[0] |= INPUT_RIGHT;
-        if (fh1_input_is_down(FH1_KEY_A)) input.pad[0] |= INPUT_BUTTON2;
-        if (fh1_input_is_down(FH1_KEY_B)) input.pad[0] |= INPUT_BUTTON1;
+        if (fh1_input_is_down(FH1_KEY_RED)) input.pad[0] |= INPUT_BUTTON2;
+        if (fh1_input_is_down(FH1_KEY_YELLOW)) input.pad[0] |= INPUT_BUTTON1;
         // Player 2: the second Bluetooth controller.
         const uint32_t k2 = fh1_input_player_keys(1);
         if (k2 & 1u << FH1_KEY_UP) input.pad[1] |= INPUT_UP;
         if (k2 & 1u << FH1_KEY_DOWN) input.pad[1] |= INPUT_DOWN;
         if (k2 & 1u << FH1_KEY_LEFT) input.pad[1] |= INPUT_LEFT;
         if (k2 & 1u << FH1_KEY_RIGHT) input.pad[1] |= INPUT_RIGHT;
-        if (k2 & 1u << FH1_KEY_A) input.pad[1] |= INPUT_BUTTON2;
-        if (k2 & 1u << FH1_KEY_B) input.pad[1] |= INPUT_BUTTON1;
+        if (k2 & 1u << FH1_KEY_RED) input.pad[1] |= INPUT_BUTTON2;
+        if (k2 & 1u << FH1_KEY_YELLOW) input.pad[1] |= INPUT_BUTTON1;
         if (IS_GG) {
             if (fh1_input_is_down(FH1_KEY_START)) input.system |= INPUT_START;
             if (fh1_input_is_down(FH1_KEY_SELECT)) input.system |= INPUT_PAUSE;

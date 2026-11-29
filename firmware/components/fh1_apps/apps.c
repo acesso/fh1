@@ -70,29 +70,41 @@ static fh1_win_t *s_launcher, *s_devices, *s_storage, *s_installer, *s_system;
 
 static void refresh_all(void *arg);
 
-// ── Registry: installed apps are the folders in /int/apps; packages are the .fpk files staged ──
+// ── Registry: installed apps are the folders in /sd/apps (with a card in) and /int/apps; packages are the .fpk
+// files staged ──
 
 static void scan_installed(void)
 {
     fh1_manifest_t *list = calloc(MAX_INSTALLED, sizeof(*list));
     int n = 0;
-    DIR *d = opendir(FH1_APPS_DIR);
-    struct dirent *e;
-    while (d && list && (e = readdir(d)) != NULL && n < MAX_INSTALLED) {
-        if (e->d_name[0] == '.') continue;
-        char p[128];
-        snprintf(p, sizeof(p), FH1_APPS_DIR "/%.40s/manifest.json", e->d_name);
-        FILE *f = fopen(p, "r");
-        if (!f) continue;
-        char buf[1024];
-        size_t len = fread(buf, 1, sizeof(buf) - 1, f);
-        fclose(f);
-        buf[len] = 0;
-        char err[64];
-        if (pkg_manifest_parse(buf, &list[n], err, sizeof(err)) == ESP_OK) n++;
-        else ESP_LOGW(TAG, "%s: %s", e->d_name, err);
+    fh1_sd_info_t si;
+    fh1_sd_info(&si);
+    for (int home = si.mounted ? 0 : 1; home < 2 && list; home++) {
+        const char *base = home == 0 ? FH1_SD_APPS_DIR : FH1_APPS_DIR;
+        DIR *d = opendir(base);
+        struct dirent *e;
+        while (d && (e = readdir(d)) != NULL && n < MAX_INSTALLED) {
+            if (e->d_name[0] == '.') continue;
+            char p[128];
+            snprintf(p, sizeof(p), "%s/%.40s/manifest.json", base, e->d_name);
+            FILE *f = fopen(p, "r");
+            if (!f) continue;
+            char buf[1024];
+            size_t len = fread(buf, 1, sizeof(buf) - 1, f);
+            fclose(f);
+            buf[len] = 0;
+            char err[64];
+            if (pkg_manifest_parse(buf, &list[n], err, sizeof(err)) != ESP_OK) {
+                ESP_LOGW(TAG, "%s: %s", p, err);
+                continue;
+            }
+            bool dup = false;                  // on both (an older copy): the card's is the one
+            for (int i = 0; i < n && !dup; i++) dup = strcmp(list[i].id, list[n].id) == 0;
+            if (dup) continue;
+            list[n++].home_sd = home == 0;
+        }
+        if (d) closedir(d);
     }
-    if (d) closedir(d);
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (list) memcpy(s_installed, list, n * sizeof(*list));
     s_ninstalled = n;
@@ -178,6 +190,17 @@ static const builtin_t s_user_builtins[] = {
 };
 #define NUSER (sizeof(s_user_builtins) / sizeof(s_user_builtins[0]))
 
+// Switch off (deep sleep, a button starts it again), asked first: an app running closes without saving.
+static void off_yes(bool yes, void *u)
+{
+    if (yes) power_off();                 // the app closes and saves, the windows close, then off
+}
+static void open_off(void)
+{
+    fh1_ui_confirm(T("Switch off"), run_current() ? T("Switch the FH1 off? The app open closes first. A button starts it again.")
+                                                  : T("Switch the FH1 off? A button starts it again."), off_yes, NULL);
+}
+
 static const builtin_t s_builtins[] = {
     { "sys.installer", "Installer", open_installer, FH1_ICON_MENU_INSTALL },
     { "sys.storage", "Storage", open_storage, FH1_ICON_MENU_STORAGE },
@@ -186,6 +209,7 @@ static const builtin_t s_builtins[] = {
     { "sys.bridges", "Bridges", bridges_open, FH1_ICON_MENU_BRIDGE },
     { "sys.themes", "Themes", themes_open, FH1_ICON_MENU_THEMES },
     { "sys.about", "About", open_about, FH1_ICON_MENU_ABOUT },
+    { "sys.off", "Switch off", open_off, FH1_ICON_MENU_ABOUT },
 };
 #define NBUILTIN (sizeof(s_builtins) / sizeof(s_builtins[0]))
 
@@ -244,6 +268,7 @@ static void launcher_fill(void)
         users_menu_fill(s_launcher);          // apps_users.c
     } else if (s_menu == MENU_SYSTEM) {
         for (size_t i = 0; i < NBUILTIN; i++) {
+            if (!strcmp(s_builtins[i].id, "sys.off") && !fh1_board_can_rest()) continue;   // a board that cannot
             lv_obj_t *b = fh1_ui_button(s_launcher, NULL, T(s_builtins[i].name), launch_cb, (void *)s_builtins[i].id);
             if (s_builtins[i].icon >= 0) fh1_ui_button_lead_icon(b, (fh1_ui_icon_t)s_builtins[i].icon);
         }
@@ -279,8 +304,9 @@ static void launcher_fill(void)
 
 static bool launcher_key(fh1_win_t *w, int key, void *u)
 {
-    if (key != FH1_KEY_LEFT && key != FH1_KEY_RIGHT) return false;
-    int next = s_menu + (key == FH1_KEY_RIGHT ? 1 : -1);
+    const bool fwd = key == FH1_KEY_RIGHT || key == FH1_KEY_R1;
+    if (!fwd && key != FH1_KEY_LEFT && key != FH1_KEY_L1) return false;
+    int next = s_menu + (fwd ? 1 : -1);
     if (next >= 0 && next < MENU_COUNT) {
         s_menu = next;
         fh1_win_clear(s_launcher);      // a new menu starts with the cursor on its first item
@@ -311,14 +337,60 @@ static void tabs_tick(lv_timer_t *t)
     shown = cur;
 }
 
+// Menu while a packaged app runs: it leaves the app, back to the launcher, after a warning (what the app has not
+// saved is lost). Over a full-screen app's picture, or as a window. The launcher opens once the app is gone.
+static lv_timer_t *s_after_app;
+static uint32_t s_after_app_t0;
+static void open_launcher(void *arg);
+
+static void after_app(lv_timer_t *t)
+{
+    if ((run_current() || fh1_ui_is_paused()) && lv_tick_get() - s_after_app_t0 < 8000) return;
+    lv_timer_delete(t);
+    s_after_app = NULL;
+    if (!run_current()) open_launcher(NULL);
+}
+
+static void close_app_answer(bool yes, void *u)
+{
+    if (!yes) return;
+    run_stop();
+    if (!s_after_app) s_after_app = lv_timer_create(after_app, 100, NULL);
+    s_after_app_t0 = lv_tick_get();
+}
+
+static void ask_close_app(bool overlay)
+{
+    const char *id = run_current();
+    const char *name = id;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    for (int i = 0; i < s_ninstalled; i++)
+        if (strcmp(s_installed[i].id, id) == 0) name = s_installed[i].name;
+    char t[128];
+    snprintf(t, sizeof(t), T("Close %s? What it has not saved is lost."), name);
+    xSemaphoreGive(s_lock);
+    if (overlay) fh1_ui_overlay_confirm(T("Back to the system"), t, close_app_answer, NULL);
+    else fh1_ui_confirm(T("Back to the system"), t, close_app_answer, NULL);
+}
+
+// Menu over a full-screen program: a packaged app's is asked about; an emulator handles Menu itself.
+static void paused_menu(void *arg)
+{
+    if (run_current()) ask_close_app(true);
+}
+
 static void open_launcher(void *arg)
 {
+    if (arg != NULL && run_current()) {           // Menu (arg: the menu handler's) while a packaged app runs
+        ask_close_app(false);
+        return;
+    }
     if (s_launcher && fh1_win_is_open(s_launcher)) {
         fh1_win_focus(s_launcher);
         return;
     }
     s_launcher = fh1_win_create(T("Apps"), 175, 150);
-    const fh1_hint_t hints[] = { { FH1_HINT_LEFTRIGHT, T("Menus") }, { FH1_KEY_A, T("Open") } };
+    const fh1_hint_t hints[] = { { FH1_HINT_L1R1, T("Menus") }, { FH1_KEY_RED, T("Open") } };
     fh1_win_set_hints(s_launcher, hints, 2);
     fh1_win_on_key(s_launcher, launcher_key, NULL);
     fh1_win_on_close(s_launcher, launcher_closed, NULL);
@@ -356,6 +428,9 @@ static const dev_kind_t s_kinds[] = {
 
 static bool in_kind(const dev_kind_t *k, const fh1_device_t *d)
 {
+    // A bridge's speaker shows only while a bridge with one is linked (it has its own window in Bridges): two
+    // empty "Sound out" pages would say nothing.
+    if (strcmp(d->drv->name, "bridge-audio") == 0 && d->state != FH1_DEV_READY) return false;
     for (int i = 0; i < 3 && k->cls[i]; i++) {
         if (strncmp(d->cls, k->cls[i], strlen(k->cls[i])) == 0) return true;
     }
@@ -377,6 +452,7 @@ static const char *view_name(const fh1_device_t *d)
         { "audio.out", "Sound out" }, { "net.wifi", "Wi-Fi" }, { "rtc", "RTC chip" }, { "input.buttons", "Buttons" },
         { "link.bridge", "Bluetooth" }, { "link.bridge.wifi", "Wi-Fi link" },
     };
+    if (strcmp(d->drv->name, "bridge-audio") == 0) return T("Bridge speaker");
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         if (strcmp(d->cls, names[i].cls) == 0) return T(names[i].name);
     }
@@ -448,7 +524,9 @@ static void tone_task(void *arg)
         const float f = ch ? 659.25f : 440.0f;
         for (int i = 0; i < n; i += 128) {
             for (int k = 0; k < 128; k++) {
-                int16_t v = (int16_t)(26000.0f * sinf(2.0f * 3.14159265f * f * (i + k) / rate));   // ~80 % of full scale
+                const int t = i + k, edge = t < n - t ? t : n - t, fade = rate / 66;    // each note in and out over 15 ms
+                const float g = edge < fade ? (float)edge / fade : 1.0f;
+                int16_t v = (int16_t)(26000.0f * g * sinf(2.0f * 3.14159265f * f * t / rate));   // ~80 % of full scale
                 buf[2 * k] = ch ? 0 : v;
                 buf[2 * k + 1] = ch ? v : 0;
             }
@@ -499,6 +577,14 @@ static void tone_cb(void *u)
     if (s_tone_busy) return;               // one at a time
     s_tone_busy = true;
     if (xTaskCreate(tone_task, "tone", 4096, NULL, 3, NULL) != pdPASS) s_tone_busy = false;
+}
+
+void fh1_apps_test_sound(void)
+{
+    if (fh1_audio_available() && !s_tone_busy) {
+        s_tone_busy = true;
+        if (xTaskCreate(tone_task, "tone", 4096, NULL, 3, NULL) != pdPASS) s_tone_busy = false;
+    }
 }
 
 // The readings, every half second while the window is open.
@@ -569,7 +655,7 @@ static void open_kind(void *user)
     memset(&s_kw, 0, sizeof(s_kw));
     s_kw.win = w;
     s_kw.kind = k;
-    const fh1_hint_t hints[] = { { FH1_KEY_A, T("Change") }, { FH1_HINT_LEFTRIGHT, T("Switch") }, { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t hints[] = { { FH1_KEY_RED, T("Change") }, { FH1_HINT_L1R1, T("Switch") }, { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(w, hints, 3);
     fh1_win_on_close(w, kind_closed, NULL);
     if (k->clock) {
@@ -584,7 +670,9 @@ static void open_kind(void *user)
         dev_view_t *v = &s_kw.v[s_kw.n++];
         v->d = d;
         lv_obj_t *pg = fh1_win_add_view(w, view_name(d));
-        // Its own settings first, then on/off and probing, then the readings.
+        // Its own settings first, then on/off and probing, then the readings. A slider is never a page's first row:
+        // Left/Right on the first row switch pages, and a slider there would take them (and move its value instead).
+        bool slider_after_onoff = false;
         if (strcmp(d->cls, "display") == 0) {
             s_btn_mode = fh1_ui_button(w, pg, "", mode_cb, NULL);
             s_btn_theme = fh1_ui_button(w, pg, "", theme_cb, NULL);
@@ -592,11 +680,12 @@ static void open_kind(void *user)
             s_btn_fps = fh1_ui_button(w, pg, "", fps_cb, NULL);
             s_btn_lang = fh1_ui_button(w, pg, "", lang_cb, NULL);
         } else if (strcmp(d->cls, "display.backlight") == 0) {
-            fh1_ui_slider(w, pg, T("Brightness"), "%d%%", fh1_board_backlight_level(), 5, 100, 5, bl_slide, NULL);
+            slider_after_onoff = true;          // its only setting: after the on/off (or the probe) button
         } else if (strcmp(d->cls, "audio.out") == 0) {
-            fh1_ui_slider(w, pg, "Volume", "%d%%", fh1_audio_master_volume(), 0, 100, 5, vol_slide, NULL);
-            s_kw.chan = fh1_ui_button(w, pg, "", chan_cb, NULL);
             fh1_ui_button(w, pg, T("Test sound"), tone_cb, NULL);
+            const fh1_audio_ops_t *ops = d->drv->ops;
+            if (!(ops && ops->is_mono && ops->is_mono(d))) s_kw.chan = fh1_ui_button(w, pg, "", chan_cb, NULL);   // one speaker: no choice
+            fh1_ui_slider(w, pg, T("Volume"), "%d%%", fh1_audio_master_volume(), 0, 100, 5, vol_slide, NULL);
         } else if (strcmp(d->cls, "net.wifi") == 0) {
             fh1_ui_button(w, pg, T("Networks..."), open_wifi, NULL);
             fh1_ui_button(w, pg, T("Forget network"), wifi_forget_cb, NULL);
@@ -608,7 +697,10 @@ static void open_kind(void *user)
             if (strcmp(d->cls, "link.bridge") == 0) fh1_ui_button(w, pg, T("Pair a controller (all bridges)"), pair_all_cb, NULL);
         }
         if (!d->essential) v->onoff = fh1_ui_button(w, pg, "", dev_toggle, d);
-        fh1_ui_button(w, pg, T("Probe"), dev_probe, d);
+        else if (slider_after_onoff) fh1_ui_button(w, pg, T("Probe"), dev_probe, d);
+        if (slider_after_onoff)
+            fh1_ui_slider(w, pg, T("Brightness"), "%d%%", fh1_board_backlight_level(), 5, 100, 5, bl_slide, NULL);
+        if (!(slider_after_onoff && d->essential)) fh1_ui_button(w, pg, T("Probe"), dev_probe, d);
         v->state = fh1_ui_value(pg, T("State"));
         v->drv = fh1_ui_value(pg, "Driver");
         v->info = fh1_ui_value(pg, T("Details"));
@@ -649,7 +741,7 @@ static void open_devices(void)
         return;
     }
     s_kinds_win = s_devices = fh1_win_create(T("Devices"), 200, 140);
-    const fh1_hint_t hints[] = { { FH1_KEY_A, T("Open") }, { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t hints[] = { { FH1_KEY_RED, T("Open") }, { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(s_kinds_win, hints, 2);
     fh1_win_on_close(s_kinds_win, devices_closed, NULL);
     devices_fill();
@@ -732,7 +824,7 @@ static void open_storage(void)
         return;
     }
     s_storage = fh1_win_create(T("Storage"), 240, 160);
-    const fh1_hint_t hints[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t hints[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(s_storage, hints, 2);
     s_meter_int = fh1_ui_meter(fh1_win_body(s_storage), T("Internal"));
     s_meter_sd = fh1_ui_meter(fh1_win_body(s_storage), "SD");
@@ -749,7 +841,7 @@ static void open_storage(void)
 
 static void installer_fill(void);
 
-static esp_err_t do_install(const char *path, char *msg, size_t n)
+static esp_err_t do_install(const char *path, bool to_sd, char *msg, size_t n)
 {
     fh1_manifest_t m;
     char err[96];
@@ -758,7 +850,7 @@ static esp_err_t do_install(const char *path, char *msg, size_t n)
             if (strcmp(s_pkgs[i].path, path) == 0 && strcmp(s_pkgs[i].m.id, run_current()) == 0) run_stop();
         }
     }
-    esp_err_t r = pkg_install(path, &m, err, sizeof(err));
+    esp_err_t r = pkg_install(path, &m, to_sd, err, sizeof(err));
     fh1_int_info_changed();
     if (r == ESP_OK) snprintf(msg, n, T("Installed %s %s"), m.name, m.version);
     else snprintf(msg, n, T("Not installed: %s"), err);
@@ -767,38 +859,96 @@ static esp_err_t do_install(const char *path, char *msg, size_t n)
     return r;
 }
 
-static esp_err_t do_uninstall(const char *id, char *msg, size_t n)
+static esp_err_t do_uninstall(const char *id, bool keep_data, char *msg, size_t n)
 {
     if (run_current() && strcmp(run_current(), id) == 0) run_stop();
-    esp_err_t r = pkg_uninstall(id);
+    esp_err_t r = pkg_uninstall(id, keep_data);
     fh1_int_info_changed();
-    snprintf(msg, n, r == ESP_OK ? T("%s uninstalled") : T("%s could not be removed"), id);
+    snprintf(msg, n, r == ESP_OK ? (keep_data ? T("%s uninstalled; its saved data kept") : T("%s uninstalled")) : T("%s could not be removed"), id);
     scan_installed();
     refresh_all(NULL);
     return r;
 }
 
+// A choice for a package or an installed app: a small window of buttons, the safe one first.
+static fh1_win_t *s_choice;
+static char s_choice_arg[96];                  // the package's path, or the app's id
+static void choice_close(void)
+{
+    fh1_win_t *w = s_choice;
+    s_choice = NULL;
+    if (w) fh1_win_close(w);
+}
+static void choice_closed(fh1_win_t *w, void *u) { if (s_choice == w) s_choice = NULL; }
+static fh1_win_t *choice_open(const char *title)
+{
+    choice_close();
+    s_choice = fh1_win_create(title, 250, 110);
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
+    fh1_win_set_hints(s_choice, h, 2);
+    fh1_win_on_close(s_choice, choice_closed, NULL);
+    return s_choice;
+}
+
+static void install_to(bool sd)
+{
+    char msg[128], path[96];
+    strlcpy(path, s_choice_arg, sizeof(path));
+    choice_close();
+    do_install(path, sd, msg, sizeof(msg));
+    fh1_ui_message(T("Installer"), msg);
+}
+static void install_sd(void *u) { install_to(true); }
+static void install_int(void *u) { install_to(false); }
+static void choice_back(void *u) { choice_close(); }
+
+// A package: where to install it (the SD card first when one is in).
 static void install_cb(void *user)
 {
-    char msg[128];
-    do_install(((package_t *)user)->path, msg, sizeof(msg));
-    fh1_ui_message(T("Installer"), msg);
+    package_t *p = user;
+    strlcpy(s_choice_arg, p->path, sizeof(s_choice_arg));
+    char t[64];
+    snprintf(t, sizeof(t), "%s %s", p->m.name, p->m.version);
+    fh1_win_t *w = choice_open(t);
+    fh1_sd_info_t si;
+    fh1_sd_info(&si);
+    if (si.mounted) fh1_ui_button(w, NULL, T("Install on the SD card"), install_sd, NULL);
+    fh1_ui_button(w, NULL, T("Install in internal storage"), install_int, NULL);
+    fh1_ui_button(w, NULL, T("Back"), choice_back, NULL);
 }
 
-static void uninstall_yes(bool yes, void *user)
+static void uninstall_do(bool keep)
 {
-    if (!yes) return;
-    char msg[96];
-    do_uninstall(user, msg, sizeof(msg));
+    char msg[128], id[48];
+    strlcpy(id, s_choice_arg, sizeof(id));
+    choice_close();
+    do_uninstall(id, keep, msg, sizeof(msg));
     fh1_ui_message(T("Installer"), msg);
 }
+static void uninstall_keep(void *u) { uninstall_do(true); }
+static void erase_yes(bool yes, void *u) { if (yes) uninstall_do(false); }
+static void uninstall_erase(void *u) { fh1_ui_confirm(T("Uninstall"), T("Remove it and every user's saved data of it?"), erase_yes, NULL); }
 
+// An installed app: uninstall it keeping its saved data (a reinstall finds it), or with its data.
 static void uninstall_cb(void *user)
 {
     fh1_manifest_t *m = user;
-    char t[96];
-    snprintf(t, sizeof(t), T("Remove %s and its saved data?"), m->name);
-    fh1_ui_confirm(T("Uninstall"), t, uninstall_yes, m->id);
+    strlcpy(s_choice_arg, m->id, sizeof(s_choice_arg));
+    char t[64];
+    snprintf(t, sizeof(t), "%s %s", m->name, m->version);
+    fh1_win_t *w = choice_open(t);
+    fh1_ui_button(w, NULL, T("Back"), choice_back, NULL);
+    fh1_ui_button(w, NULL, T("Uninstall, keep saved data"), uninstall_keep, NULL);
+    fh1_ui_button(w, NULL, T("Uninstall and erase its data"), uninstall_erase, NULL);
+}
+
+// A package against what is installed: new, the same version, or another one.
+static const char *pkg_state(const fh1_manifest_t *m)
+{
+    for (int i = 0; i < s_ninstalled; i++)
+        if (strcmp(s_installed[i].id, m->id) == 0)
+            return strcmp(s_installed[i].version, m->version) == 0 ? T("installed") : T("update");
+    return T("new");
 }
 
 static void installer_fill(void)
@@ -808,20 +958,22 @@ static void installer_fill(void)
     fh1_win_clear(s_installer);
     lv_obj_t *body = fh1_win_body(s_installer);
     fh1_ui_button(s_installer, NULL, T("Firmware from SD..."), open_fw_update, NULL);
-    fh1_ui_label(body, s_npkgs ? T("Packages") : T("No packages in /int/packages or /sd/packages."));
-    for (int i = 0; i < s_npkgs; i++) {
-        package_t *p = &s_pkgs[i];
-        char t[128];
-        if (p->valid) snprintf(t, sizeof(t), "%s %s [%s]", p->m.name, p->m.version, p->on_sd ? "SD" : "int");
-        else snprintf(t, sizeof(t), "%s: %s", p->file, p->err);
-        lv_obj_t *b = fh1_ui_button(s_installer, NULL, t, p->valid ? install_cb : NULL, p);
-        fh1_ui_dim(b, !p->valid);
-    }
     fh1_ui_label(body, s_ninstalled ? T("Installed") : T("Nothing installed."));
     for (int i = 0; i < s_ninstalled; i++) {
         char t[96];
-        snprintf(t, sizeof(t), "%s %s", s_installed[i].name, s_installed[i].version);
-        fh1_ui_button(s_installer, NULL, t, uninstall_cb, &s_installed[i]);
+        snprintf(t, sizeof(t), "%s %s [%s]", s_installed[i].name, s_installed[i].version, s_installed[i].home_sd ? "SD" : "int");
+        lv_obj_t *b = fh1_ui_button(s_installer, NULL, t, uninstall_cb, &s_installed[i]);
+        fh1_ui_button_lead_icon(b, FH1_ICON_MENU_PACKAGE);
+    }
+    fh1_ui_label(body, s_npkgs ? T("Available") : T("No packages in /sd/packages or /int/packages."));
+    for (int i = 0; i < s_npkgs; i++) {
+        package_t *p = &s_pkgs[i];
+        char t[128];
+        if (p->valid) snprintf(t, sizeof(t), "%s %s: %s", p->m.name, p->m.version, pkg_state(&p->m));
+        else snprintf(t, sizeof(t), "%s: %s", p->file, p->err);
+        lv_obj_t *b = fh1_ui_button(s_installer, NULL, t, p->valid ? install_cb : NULL, p);
+        fh1_ui_button_lead_icon(b, p->valid ? (p->m.assets ? FH1_ICON_MENU_MUSIC : FH1_ICON_MENU_PACKAGE) : FH1_ICON_WARNING);
+        fh1_ui_dim(b, !p->valid);
     }
     fh1_ui_focus_index(s_installer, focus < 0 ? 0 : focus);
 }
@@ -836,7 +988,7 @@ static void open_installer(void)
     }
     scan_packages();
     s_installer = fh1_win_create(T("Installer"), 280, 180);
-    const fh1_hint_t hints[] = { { FH1_KEY_A, T("Install/rm") }, { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t hints[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(s_installer, hints, 2);
     fh1_win_on_close(s_installer, installer_closed, NULL);
     installer_fill();
@@ -886,7 +1038,7 @@ static void restart_cb(void *u);
 
 static bool about_key(fh1_win_t *w, int key, void *u)
 {
-    if (key != FH1_KEY_X) return false;
+    if (key != FH1_KEY_BLUE) return false;
     restart_cb(NULL);
     return true;
 }
@@ -898,7 +1050,7 @@ static void open_about(void)
         return;
     }
     s_system = fh1_win_create(T("About"), 280, 220);
-    const fh1_hint_t hints[] = { { FH1_KEY_X, T("Restart") }, { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t hints[] = { { FH1_KEY_BLUE, T("Restart") }, { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(s_system, hints, 2);
     fh1_win_on_key(s_system, about_key, NULL);
     fh1_win_on_close(s_system, about_closed, NULL);
@@ -1069,7 +1221,7 @@ static void themes_open(void)
     if (!w) return;
     for (int i = 0; i < n && i < THEMES_MAX; i++) s_theme_btn[i] = fh1_ui_button(w, NULL, "", theme_pick, (void *)(intptr_t)i);
     s_theme_snd = fh1_ui_button(w, NULL, "", theme_sounds, NULL);
-    const fh1_hint_t hints[] = { { FH1_KEY_A, T("Use") }, { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t hints[] = { { FH1_KEY_RED, T("Use") }, { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(w, hints, 2);
     fh1_win_on_close(w, themes_closed, NULL);
     themes_labels();
@@ -1185,7 +1337,7 @@ static void open_wifi(void *u)
         return;
     }
     s_wifi_win = fh1_win_create(T("Wi-Fi"), 240, 200);
-    const fh1_hint_t hints[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t hints[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(s_wifi_win, hints, 2);
     fh1_win_on_close(s_wifi_win, wifi_closed, NULL);
     s_wifi_timer = lv_timer_create(wifi_status_tick, 1000, NULL);
@@ -1252,7 +1404,7 @@ static void open_fw_update(void *u)
 {
     if (s_fw_win && fh1_win_is_open(s_fw_win)) fh1_win_close(s_fw_win);
     s_fw_win = fh1_win_create(T("Update from SD"), 240, 150);
-    const fh1_hint_t hints[] = { { FH1_KEY_A, T("Install") }, { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t hints[] = { { FH1_KEY_RED, T("Install") }, { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(s_fw_win, hints, 2);
     fh1_win_on_close(s_fw_win, fw_closed, NULL);
     lv_obj_t *body = fh1_win_body(s_fw_win);
@@ -1288,7 +1440,8 @@ static void refresh_all(void *arg)
 
 static void on_devices_changed(void *arg)
 {
-    scan_packages();      // the SD card may have come or gone
+    scan_installed();     // the SD card may have come or gone, and the apps on it
+    scan_packages();
     refresh_all(NULL);
 }
 
@@ -1733,9 +1886,9 @@ static void run_cmd(void *arg)
         run_stop();
         snprintf(c->reply, sizeof(c->reply), "stopped");
     } else if (strcmp(c->op, "install") == 0) {
-        do_install(c->path, c->reply, sizeof(c->reply));
+        do_install(c->path, true, c->reply, sizeof(c->reply));
     } else if (strcmp(c->op, "uninstall") == 0) {
-        do_uninstall(c->id, c->reply, sizeof(c->reply));
+        do_uninstall(c->id, false, c->reply, sizeof(c->reply));   // the web page asks: "and delete its data"
     } else if (strcmp(c->op, "du") == 0) {
         du(c->path[0] ? c->path : FH1_INT_PATH, c->reply, sizeof(c->reply));
     } else if (strcmp(c->op, "delete_pkg") == 0) {
@@ -1752,6 +1905,15 @@ static void run_cmd(void *arg)
         ok = ok && unlink(c->path) == 0;
         if (ok && strncmp(c->path, FH1_INT_PATH, strlen(FH1_INT_PATH)) == 0) fh1_int_info_changed();
         snprintf(c->reply, sizeof(c->reply), ok ? "game deleted" : "could not delete");
+    } else if (strcmp(c->op, "delete_music") == 0) {
+        // A music file in <storage>/music or a folder below it (path: /int/music/... or /sd/music/...).
+        const char *slash = strrchr(c->path, '/');
+        bool ok = (strncmp(c->path, FH1_INT_PATH "/music/", strlen(FH1_INT_PATH "/music/")) == 0 ||
+                   strncmp(c->path, FH1_SD_PATH "/music/", strlen(FH1_SD_PATH "/music/")) == 0) &&
+                  !strstr(c->path, "..") && slash && slash[1];
+        ok = ok && unlink(c->path) == 0;
+        if (ok && strncmp(c->path, FH1_INT_PATH, strlen(FH1_INT_PATH)) == 0) fh1_int_info_changed();
+        snprintf(c->reply, sizeof(c->reply), ok ? "music deleted" : "could not delete");
     } else if (strcmp(c->op, "stress") == 0) {
         // id: "<seconds> [psram] [flash] [ui]" (dev tool)
         int secs = atoi(c->id);
@@ -1867,10 +2029,13 @@ void fh1_apps_start(void)
     pkg_migrate_ids();                        // apps and data under their old, long ids move to the short ones
     scan_installed();
     scan_packages();
-    fh1_ui_set_menu_handler(open_launcher, NULL);
+    fh1_ui_set_menu_handler(open_launcher, (void *)1);      // (arg 1: from Menu)
+    fh1_ui_set_paused_menu_handler(paused_menu, NULL);
     music_init();
     users_ui_init(users_changed_menu);
     io_claim_init();                          // Menu held on any controller: it takes player 1
+    prefs_init();                             // each user's own settings follow them
+    power_init();                             // sleeping on the cell when nothing is pressed
     net_start();                              // users between units (apps_net.c)
     saves_start();                            // saved states between units (apps_saves.c)
     install_start();                          // packages installed as they are uploaded (apps_install.c)

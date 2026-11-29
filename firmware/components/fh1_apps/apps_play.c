@@ -83,21 +83,22 @@ void np_port_task_stop(void)
     esp_wifi_set_ps(fh1_bridge_ble_on() ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
 }
 
-// A guest's player 1: their controller, or the unit's keys as a controller's buttons by position (as the web
-// console's pad: A the right face button, B the bottom one).
+// A guest's player 1: their controller, the unit's own controls (a board that has them), or its keys as a controller's buttons by position (as the web
+// console's pad: red the right face button, yellow the bottom one).
 bool np_port_local_pad(fh1_pad_t *out)
 {
     fh1_gamepad_info_t g;
     fh1_pad_state_t st;
-    if (fh1_gamepad_of_player(0, &g) && fh1_gamepad_state(g.id, &st)) {
-        memcpy(out, &st, sizeof(*out));
+    if ((fh1_gamepad_of_player(0, &g) || fh1_gamepad_local(&g)) && fh1_gamepad_state(g.id, &st)) {
+        memcpy(out, &st, sizeof(*out));                          // a controller, or the unit's own (motion too)
         return true;
     }
     static const uint32_t btn[FH1_KEY_COUNT] = {
         [FH1_KEY_UP] = FH1_PAD_BTN_UP, [FH1_KEY_DOWN] = FH1_PAD_BTN_DOWN, [FH1_KEY_LEFT] = FH1_PAD_BTN_LEFT,
-        [FH1_KEY_RIGHT] = FH1_PAD_BTN_RIGHT, [FH1_KEY_A] = FH1_PAD_BTN_B, [FH1_KEY_B] = FH1_PAD_BTN_A,
-        [FH1_KEY_X] = FH1_PAD_BTN_Y, [FH1_KEY_Y] = FH1_PAD_BTN_X, [FH1_KEY_START] = FH1_PAD_BTN_START,
-        [FH1_KEY_SELECT] = FH1_PAD_BTN_SELECT, [FH1_KEY_MENU] = FH1_PAD_BTN_SYSTEM,
+        [FH1_KEY_RIGHT] = FH1_PAD_BTN_RIGHT, [FH1_KEY_RED] = FH1_PAD_BTN_B, [FH1_KEY_YELLOW] = FH1_PAD_BTN_A,
+        [FH1_KEY_BLUE] = FH1_PAD_BTN_Y, [FH1_KEY_GREEN] = FH1_PAD_BTN_X, [FH1_KEY_START] = FH1_PAD_BTN_START,
+        [FH1_KEY_SELECT] = FH1_PAD_BTN_SELECT, [FH1_KEY_MENU] = FH1_PAD_BTN_SYSTEM, [FH1_KEY_L1] = FH1_PAD_BTN_L1,
+        [FH1_KEY_R1] = FH1_PAD_BTN_R1,
     };
     memset(out, 0, sizeof(*out));
     for (int k = 0; k < FH1_KEY_COUNT; k++)
@@ -134,6 +135,7 @@ static void who_local(int player, np_who_t *w)
         w->motion = (g.caps & FH1_PAD_CAP_MOTION) != 0;
     } else {
         snprintf(w->pad, sizeof(w->pad), "FH1");
+        w->motion = player == 0 && fh1_gamepad_local(&g) && (g.caps & FH1_PAD_CAP_MOTION);
     }
 }
 

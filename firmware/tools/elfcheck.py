@@ -16,7 +16,9 @@ sources = [os.path.join(fw, "components/fh1_apps/run.c"),
            os.path.join(fw, "managed_components/espressif__elf_loader/src/esp_elf_symbol.c")]
 exported = set()
 for s in sources:
-    exported |= set(re.findall(r"ESP_ELFSYM_EXPORT\(\s*([A-Za-z_][A-Za-z_0-9]*)", open(s).read()))
+    text = open(s).read()
+    exported |= set(re.findall(r"ESP_ELFSYM_EXPORT\(\s*([A-Za-z_][A-Za-z_0-9]*)", text))
+    exported |= set(re.findall(r'\{\s*"([A-Za-z_][A-Za-z_0-9]*)",\s*\(void \*\)&', text))   # a name given its own function
 out = subprocess.run(["xtensa-esp32s3-elf-nm", "-D", sys.argv[1]], capture_output=True, text=True, check=True).stdout
 needed = [l.split()[-1] for l in out.splitlines() if l.split()[:1] == ["U"] or (len(l.split()) == 2 and l.split()[0] == "U")]
 missing = sorted(n for n in needed if n not in exported)

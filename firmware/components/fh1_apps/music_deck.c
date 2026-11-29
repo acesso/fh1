@@ -5,6 +5,9 @@
 //   SCOPE      a dual-trace oscilloscope (left above, right below) with phosphor afterglow
 //   VECTOR     a goniometer (stereo image) with left/right levels and the channels' correlation
 // The analysis is a 2048-point FFT of the player's tap (fh1_player_tap), 30 times a second, on core 1.
+// Start switches the input to the microphone (a sound device with one: the FH1's codec): the visualisers show it,
+// and A records it to <storage>/music/Recordings/mic-NNN.wav (16-bit mono), which the library then lists. The mic
+// is never played back live (the speaker beside it would howl).
 // The window system is paused meanwhile (like the emulators); music keeps playing when the deck closes.
 #include <math.h>
 #include <string.h>
@@ -19,6 +22,8 @@
 #include "fh1_player.h"
 #include "fh1_settings.h"
 #include "fh1_i18n.h"
+#include "fh1_storage.h"
+#include <sys/stat.h>
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_log.h"
@@ -92,6 +97,150 @@ typedef struct {
 } dsp_t;
 
 static TaskHandle_t s_task;
+
+// ── The microphone ──
+#define MIC_RING 4096                  // frames (L, R): the newest FFT_N for the analysis
+static int16_t *s_mic_ring;            // PSRAM
+static volatile uint32_t s_mic_wr, s_mic_rate;
+static volatile bool s_mic_on, s_mic_run;
+static TaskHandle_t s_mic_task;
+static volatile bool s_rec_start, s_rec_stop, s_rec_on;
+static volatile uint32_t s_rec_frames, s_rec_rate;
+static char s_rec_path[96], s_rec_name[24];
+static bool s_recorded;                // a recording was saved: the library lists it when the deck closes
+
+static void wav_header(FILE *f, uint32_t rate, uint32_t frames)
+{
+    const uint32_t data = frames * 2;
+    uint8_t h[44] = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0 };
+    const uint32_t v[] = { 36 + data, rate, rate * 2 };
+    memcpy(h + 4, &v[0], 4);
+    memcpy(h + 24, &v[1], 4);
+    memcpy(h + 28, &v[2], 4);
+    h[32] = 2, h[34] = 16;
+    memcpy(h + 36, "data", 4);
+    memcpy(h + 40, &data, 4);
+    fseek(f, 0, SEEK_SET);
+    fwrite(h, 1, sizeof(h), f);
+}
+
+// A new file: on the card when there is one, else internal storage; the next free number.
+static FILE *rec_open(void)
+{
+    fh1_sd_info_t si;
+    fh1_sd_info(&si);
+    const char *root = si.mounted ? FH1_SD_PATH "/music/Recordings" : FH1_INT_PATH "/music/Recordings";
+    fh1_mkdirs(root);
+    struct stat st;
+    for (int n = 1; n < 1000; n++) {
+        snprintf(s_rec_path, sizeof(s_rec_path), "%s/mic-%03d.wav", root, n);
+        if (stat(s_rec_path, &st) != 0) {
+            snprintf(s_rec_name, sizeof(s_rec_name), "mic-%03d.wav", n);
+            return fopen(s_rec_path, "w+b");
+        }
+    }
+    return NULL;
+}
+
+// Reads the mic into the ring, and into the file while recording (core 0, beside the deck's drawing on core 1).
+static void mic_task(void *arg)
+{
+    static int16_t buf[2 * 256], mono[256], out[512];
+    FILE *f = NULL;
+    float pos = 0;                         // resampling to the file's rate: the next output's place in the input
+    int16_t prev = 0;
+    while (s_mic_run) {
+        if (s_rec_start && !f) {
+            f = rec_open();
+            s_rec_frames = 0;
+            s_rec_rate = s_mic_rate ? s_mic_rate : 32000;
+            if (f) wav_header(f, s_rec_rate, 0);
+            s_rec_on = f != NULL;
+            pos = 0;
+        }
+        s_rec_start = false;
+        if (s_rec_stop && f) {
+            wav_header(f, s_rec_rate, s_rec_frames);
+            fclose(f);
+            f = NULL;
+            s_rec_on = false;
+            s_recorded = true;
+        }
+        s_rec_stop = false;
+        uint32_t rate = 0;
+        const int n = fh1_audio_in_read(buf, 256, 100, &rate);
+        if (n <= 0 || !s_mic_run) {
+            if (n <= 0) vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        s_mic_rate = rate;
+        for (int i = 0; i < n; i++) {
+            const uint32_t at = (s_mic_wr + i) % MIC_RING;
+            s_mic_ring[2 * at] = buf[2 * i];
+            s_mic_ring[2 * at + 1] = buf[2 * i + 1];
+            mono[i] = buf[2 * i];
+        }
+        s_mic_wr += n;
+        if (f) {
+            // The output's rate can change under the recording (a sound starts at another rate: one clock for both):
+            // the file keeps its own, the input linearly resampled to it.
+            const float step = (float)rate / s_rec_rate;
+            int k = 0;
+            for (; pos < n - 1 && k < 512; pos += step) {
+                const int i = (int)floorf(pos);
+                const float fr = pos - i;
+                const int16_t a = i < 0 ? prev : mono[i], b = mono[i + 1];
+                out[k++] = (int16_t)(a + (b - a) * fr);
+            }
+            pos -= n;
+            prev = mono[n - 1];
+            fwrite(out, 2, k, f);
+            s_rec_frames += k;
+        }
+    }
+    if (f) {
+        wav_header(f, s_rec_rate, s_rec_frames);
+        fclose(f);
+        s_recorded = true;
+    }
+    s_rec_on = false;
+    s_mic_task = NULL;
+    vTaskDelete(NULL);
+}
+
+static void mic_set(bool on)
+{
+    if (on == s_mic_on) return;
+    if (on) {
+        if (!fh1_audio_in_available()) return;
+        if (s_mic_task) return;                     // the last one still closing its file
+        if (!s_mic_ring) s_mic_ring = heap_caps_calloc(MIC_RING * 2, 2, MALLOC_CAP_SPIRAM);
+        if (!s_mic_ring) return;
+        s_mic_wr = 0;
+        s_mic_run = true;
+        if (xTaskCreatePinnedToCore(mic_task, "mic", 4096, NULL, 5, &s_mic_task, 0) != pdPASS) {
+            s_mic_run = false;
+            return;
+        }
+        s_mic_on = true;
+    } else {
+        s_mic_run = false;
+        // Its last read, then closing the file (rewriting a WAV's header on the card can take a while).
+        for (int i = 0; i < 500 && s_mic_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
+        s_mic_on = false;
+        if (!s_mic_task) {                          // never under a task still writing into it
+            heap_caps_free(s_mic_ring);
+            s_mic_ring = NULL;
+        }
+    }
+}
+
+bool music_deck_take_recorded(void)
+{
+    const bool r = s_recorded;
+    s_recorded = false;
+    return r;
+}
 static uint16_t *s_fb, *s_bb;          // the screen; the back buffer (PSRAM), copied at once to avoid flicker
 static int W, H;
 static dsp_t *s_d;
@@ -212,7 +361,16 @@ static void tri(int x, int y, int h, int dir, uint16_t c)
     }
 }
 
-// A button chip: its colour, its letter; returns the x after it.
+// A face button: a dot in its colour (the FH1's buttons have no letters); returns the x after it.
+static int dot(int x, int y, uint32_t colour)
+{
+    rect(x + 2, y - 1, 6, 10, c565(colour));
+    rect(x + 1, y, 8, 8, c565(colour));
+    rect(x, y + 2, 10, 4, c565(colour));
+    return x + 13;
+}
+
+// A button chip with a label (Start, Select); returns the x after it.
 static int chip(int x, int y, const char *label, uint32_t colour)
 {
     int w = text_len(label) + 3;
@@ -323,7 +481,19 @@ static float band_level(dsp_t *d, float f0, float f1, uint32_t rate)
 static bool analyse(dsp_t *d, uint32_t *rate_out)
 {
     uint32_t rate = 0;
-    size_t n = fh1_player_tap(d->tap, FFT_N, &rate);
+    size_t n;
+    if (s_mic_on && s_mic_ring) {                      // the mic: the newest FFT_N frames of its ring
+        const uint32_t end = s_mic_wr;
+        n = end < FFT_N ? end : FFT_N;
+        for (size_t i = 0; i < n; i++) {
+            const uint32_t at = (end - n + i) % MIC_RING;
+            d->tap[2 * i] = s_mic_ring[2 * at];
+            d->tap[2 * i + 1] = s_mic_ring[2 * at + 1];
+        }
+        rate = s_mic_rate;
+    } else {
+        n = fh1_player_tap(d->tap, FFT_N, &rate);
+    }
     if (!rate) rate = 44100;
     *rate_out = rate;
     if (n < FFT_N) {
@@ -612,9 +782,87 @@ static void fmt_time(char *out, size_t n, uint32_t ms)
     snprintf(out, n, "%lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60));
 }
 
+static void draw_levels(dsp_t *d, int ly)
+{
+    const int M = 4;
+    // Levels: L and R, 12 segments each, the last two red.
+    const int vx = W - M - 4 - (W >= 300 ? 96 : 50), vw = W - M - 4 - vx - 10;
+    for (int c = 0; c < 2; c++) {
+        const int y = ly + 5 + c * 9;
+        text(vx, y, c ? "R" : "L", s_p.dim);
+        const int segs = 12, sw = vw / segs;
+        int lit = (int)(d->vu[c] * segs + 0.5f), pk = (int)(d->vu_peak[c] * segs);
+        for (int s = 0; s < segs; s++) {
+            uint16_t col = s < lit || s == pk ? (s >= segs - 2 ? s_p.top : s >= segs - 4 ? s_p.mid : s_p.lo) : s_p.ghost;
+            rect(vx + 10 + s * sw, y + 1, sw - 1, 6, col);
+        }
+    }
+    text(vx, ly + 25, "dB", s_p.ghost);
+    // A clipping light.
+    rect(W - M - 9, ly + 26, 5, 5, d->vu_peak[0] > 0.98f || d->vu_peak[1] > 0.98f ? s_p.top : s_p.ghost);
+}
+
+// The mic's panel: the recording's time, its state, the file.
+static void draw_mic_panel(deck_t *k, dsp_t *d)
+{
+    const int M = 4;
+    rect(0, 0, W, H, s_p.bg);
+    tri(M, 2, 8, 0, s_p.accent);
+    char f[40];
+    snprintf(f, sizeof(f), "MIC %luK MONO", (unsigned long)(s_mic_rate / 1000));
+    text_right(W - M, 2, f, s_p.text);
+    if (M + 7 + text_len("FH1 AUDIO") + 8 + text_len(f) <= W - M) text(M + 7, 2, "FH1 AUDIO", s_p.accent);
+
+    const int ly = 13, lh = 36;
+    frame_box(M, ly, W - 2 * M, lh, s_p.panel, s_p.frame);
+    const bool rec = s_rec_on;
+    const uint32_t secs = rec && s_rec_rate ? s_rec_frames / s_rec_rate : 0;
+    const int dw = 13, dh = 26, dt = 3, tx = M + 5, ty = ly + 5;
+    const int mm = rec ? (int)(secs / 60 % 100) : -1, ss = rec ? (int)(secs % 60) : -1;
+    seg7(tx, ty, dw, dh, dt, mm >= 0 ? mm / 10 : -1);
+    seg7(tx + dw + 4, ty, dw, dh, dt, mm >= 0 ? mm % 10 : -1);
+    rect(tx + 2 * dw + 9, ty + 7, 3, 3, rec ? s_p.text : s_p.ghost);
+    rect(tx + 2 * dw + 9, ty + 17, 3, 3, rec ? s_p.text : s_p.ghost);
+    seg7(tx + 2 * dw + 16, ty, dw, dh, dt, ss >= 0 ? ss / 10 : -1);
+    seg7(tx + 3 * dw + 20, ty, dw, dh, dt, ss >= 0 ? ss % 10 : -1);
+    const int cx = tx + 4 * dw + 28, sy = ly + 14;
+    text(cx, ly + 4, "INPUT MIC", s_p.text);
+    if (rec) {
+        if ((k->blink / 15) & 1) rect(cx + 1, sy + 1, 6, 6, s_p.top);
+        text(cx + 9, sy, "REC", s_p.top);
+    } else {
+        rect(cx, sy, 7, 7, s_p.dim);
+        text(cx + 9, sy, "READY", s_p.dim);
+    }
+    draw_levels(d, ly);
+
+    const int tyy = 52;
+    text_clip(M, tyy, rec ? s_rec_name : "MICROPHONE", s_p.hi, M, W - M);
+    text_clip(M, tyy + 10, rec ? "RECORDING TO MUSIC/RECORDINGS" : s_recorded ? "SAVED IN MUSIC/RECORDINGS" : "LIVE, NOT PLAYED BACK",
+              s_p.dim, M, W - M);
+
+    const int hy = H - 20;
+    int x = dot(M, hy, 0xe5302c);
+    x = text(x, hy, rec ? "STOP" : "RECORD", s_p.dim) + 6;
+    x = arrows_chip(x, hy, false);
+    x = text(x, hy, "VOL", s_p.dim) + 6;
+    x = chip(x, hy, "ST", 0xf2f2f2);
+    text(x, hy, "MUSIC", s_p.dim);
+    x = dot(M, hy + 11, 0x2f6fe8);
+    x = text(x, hy + 11, "VIS", s_p.dim) + 6;
+    x = dot(x, hy + 11, 0x2fb36a);
+    x = text(x, hy + 11, "COLOR", s_p.dim) + 6;
+    x = dot(x, hy + 11, 0xf4c21f);
+    text(x, hy + 11, "BACK", s_p.dim);
+}
+
 static void draw_panel(deck_t *k, const fh1_player_status_t *st, dsp_t *d)
 {
     const int M = 4;
+    if (s_mic_on) {
+        draw_mic_panel(k, d);
+        return;
+    }
     rect(0, 0, W, H, s_p.bg);
 
     // Header: the name, and what is playing in which format.
@@ -672,21 +920,7 @@ static void draw_panel(deck_t *k, const fh1_player_status_t *st, dsp_t *d)
         fmt_time(t, sizeof(t), st->dur_ms);
         text(cx + 40, ly + 25, t, s_p.dim);
     }
-    // Levels: L and R, 12 segments each, the last two red.
-    const int vx = W - M - 4 - (W >= 300 ? 96 : 50), vw = W - M - 4 - vx - 10;
-    for (int c = 0; c < 2; c++) {
-        const int y = ly + 5 + c * 9;
-        text(vx, y, c ? "R" : "L", s_p.dim);
-        const int segs = 12, sw = vw / segs;
-        int lit = (int)(d->vu[c] * segs + 0.5f), pk = (int)(d->vu_peak[c] * segs);
-        for (int s = 0; s < segs; s++) {
-            uint16_t col = s < lit || s == pk ? (s >= segs - 2 ? s_p.top : s >= segs - 4 ? s_p.mid : s_p.lo) : s_p.ghost;
-            rect(vx + 10 + s * sw, y + 1, sw - 1, 6, col);
-        }
-    }
-    text(vx, ly + 25, "dB", s_p.ghost);
-    // A clipping light.
-    rect(W - M - 9, ly + 26, 5, 5, d->vu_peak[0] > 0.98f || d->vu_peak[1] > 0.98f ? s_p.top : s_p.ghost);
+    draw_levels(d, ly);
 
     // Title (scrolling when it does not fit), then artist and album.
     const int tyy = 52, tw = text_len(st->title), room = W - 2 * M;
@@ -718,19 +952,23 @@ static void draw_panel(deck_t *k, const fh1_player_status_t *st, dsp_t *d)
 
     // The keys.
     const int hy = H - 20;
-    int x = chip(M, hy, "A", 0xe5302c);
+    int x = dot(M, hy, 0xe5302c);
     x = text(x, hy, st->state == FH1_PLAYER_PLAYING ? "PAUSE" : "PLAY", s_p.dim) + 6;
     x = arrows_chip(x, hy, true);
     x = text(x, hy, "TRACK", s_p.dim) + 6;
     x = arrows_chip(x, hy, false);
-    text(x, hy, "VOL", s_p.dim);
-    x = chip(M, hy + 11, "X", 0x2f6fe8);
+    x = text(x, hy, "VOL", s_p.dim) + 6;
+    if (fh1_audio_in_available() && x + text_len("ST") + 6 + text_len("MIC") <= W - M) {
+        x = chip(x, hy, "ST", 0xf2f2f2);
+        text(x, hy, "MIC", s_p.dim);
+    }
+    x = dot(M, hy + 11, 0x2f6fe8);
     x = text(x, hy + 11, "VIS", s_p.dim) + 6;
-    x = chip(x, hy + 11, "Y", 0x2fb36a);
+    x = dot(x, hy + 11, 0x2fb36a);
     x = text(x, hy + 11, "COLOR", s_p.dim) + 6;
     x = chip(x, hy + 11, "SEL", 0xf2f2f2);
     x = text(x, hy + 11, "MODE", s_p.dim) + 6;
-    x = chip(x, hy + 11, "B", 0xf4c21f);
+    x = dot(x, hy + 11, 0xf4c21f);
     text(x, hy + 11, "BACK", s_p.dim);
 }
 
@@ -801,21 +1039,28 @@ static void deck_task(void *arg)
         fh1_player_status(&st);
         const int64_t now = esp_timer_get_time();
 
-        if (pressed(&was[FH1_KEY_B], FH1_KEY_B) || pressed(&was[FH1_KEY_MENU], FH1_KEY_MENU)) break;
-        if (pressed(&was[FH1_KEY_A], FH1_KEY_A)) {
-            if (st.state == FH1_PLAYER_STOPPED) music_play_current();
-            else fh1_player_toggle();
+        if (pressed(&was[FH1_KEY_YELLOW], FH1_KEY_YELLOW) || pressed(&was[FH1_KEY_MENU], FH1_KEY_MENU)) break;
+        if (pressed(&was[FH1_KEY_START], FH1_KEY_START)) mic_set(!s_mic_on);
+        if (pressed(&was[FH1_KEY_RED], FH1_KEY_RED)) {
+            if (s_mic_on) {
+                if (s_rec_on) s_rec_stop = true;
+                else s_rec_start = true;
+            } else if (st.state == FH1_PLAYER_STOPPED) {
+                music_play_current();
+            } else {
+                fh1_player_toggle();
+            }
         }
-        if (pressed(&was[FH1_KEY_X], FH1_KEY_X)) {
+        if (pressed(&was[FH1_KEY_BLUE], FH1_KEY_BLUE)) {
             s_vis = (s_vis + 1) % VIS_COUNT;
             if (s_glow) memset(s_glow, 0, (W - 10) * (H - 109));
             fh1_settings_set_u8("music", "vis", (uint8_t)s_vis);
         }
-        if (pressed(&was[FH1_KEY_Y], FH1_KEY_Y)) {
+        if (pressed(&was[FH1_KEY_GREEN], FH1_KEY_GREEN)) {
             set_scheme(s_scheme + 1);
             fh1_settings_set_u8("music", "scheme", (uint8_t)s_scheme);
         }
-        if (pressed(&was[FH1_KEY_SELECT], FH1_KEY_SELECT)) music_set_mode((music_mode_t)((music_mode() + 1) % MUSIC_MODES));
+        if (pressed(&was[FH1_KEY_SELECT], FH1_KEY_SELECT) && !s_mic_on) music_set_mode((music_mode_t)((music_mode() + 1) % MUSIC_MODES));
         for (int v = 0; v < 2; v++) {
             const int key = v ? FH1_KEY_DOWN : FH1_KEY_UP;
             if (pressed(&was[key], key)) {
@@ -830,6 +1075,10 @@ static void deck_task(void *arg)
         for (int dir = 0; dir < 2; dir++) {
             const int key = dir ? FH1_KEY_RIGHT : FH1_KEY_LEFT;
             const bool down = fh1_input_is_down(key);
+            if (s_mic_on) {                          // no tracks to step through on the mic
+                was[key] = down;
+                continue;
+            }
             if (down && !was[key]) {
                 held_since[dir] = now;
                 seeking[dir] = false;
@@ -846,13 +1095,14 @@ static void deck_task(void *arg)
         }
 
         uint32_t rate;
-        const bool sound = analyse(s_d, &rate) && st.state != FH1_PLAYER_STOPPED;
+        const bool sound = analyse(s_d, &rate) && (s_mic_on || st.state != FH1_PLAYER_STOPPED);
         draw_panel(&k, &st, s_d);
         draw_vis(&k, &st, s_d, sound, rate);
         memcpy(s_fb, s_bb, W * H * 2);
         k.blink++;
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(FRAME_MS));
     }
+    mic_set(false);                                                    // a recording in progress is saved
     if (k.volume_changed) fh1_audio_set_master_volume(k.volume);      // saved once, on the way out
     heap_caps_free(s_bb);
     heap_caps_free(s_d);

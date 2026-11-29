@@ -17,6 +17,7 @@
 #include "fh1_settings.h"
 #include "fh1_storage.h"
 #include "fh1_board.h"
+#include "fh1_pcm5102a.h"
 #include "fh1_ota.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
@@ -124,6 +125,9 @@ static size_t log_take(char *out, size_t cap)
     return n;
 }
 
+static void (*s_command_fn)(const char *line);
+void fh1_console_set_command_fn(void (*fn)(const char *line)) { s_command_fn = fn; }
+
 const char *fh1_console_token(void)
 {
     if (!s_token[0]) {
@@ -226,9 +230,10 @@ static void web_key(int k, bool pressed)
     if (s_web_pad >= 0 && fh1_gamepad_player_of_id(WEB_PAD_ID) >= 0) {
         static const uint32_t btn[FH1_KEY_COUNT] = {
             [FH1_KEY_UP] = FH1_PAD_BTN_UP, [FH1_KEY_DOWN] = FH1_PAD_BTN_DOWN, [FH1_KEY_LEFT] = FH1_PAD_BTN_LEFT,
-            [FH1_KEY_RIGHT] = FH1_PAD_BTN_RIGHT, [FH1_KEY_A] = FH1_PAD_BTN_B, [FH1_KEY_B] = FH1_PAD_BTN_A,
-            [FH1_KEY_X] = FH1_PAD_BTN_Y, [FH1_KEY_Y] = FH1_PAD_BTN_X, [FH1_KEY_START] = FH1_PAD_BTN_START,
-            [FH1_KEY_SELECT] = FH1_PAD_BTN_SELECT, [FH1_KEY_MENU] = FH1_PAD_BTN_SYSTEM,
+            [FH1_KEY_RIGHT] = FH1_PAD_BTN_RIGHT, [FH1_KEY_RED] = FH1_PAD_BTN_B, [FH1_KEY_YELLOW] = FH1_PAD_BTN_A,
+            [FH1_KEY_BLUE] = FH1_PAD_BTN_Y, [FH1_KEY_GREEN] = FH1_PAD_BTN_X, [FH1_KEY_START] = FH1_PAD_BTN_START,
+            [FH1_KEY_SELECT] = FH1_PAD_BTN_SELECT, [FH1_KEY_MENU] = FH1_PAD_BTN_SYSTEM, [FH1_KEY_L1] = FH1_PAD_BTN_L1,
+            [FH1_KEY_R1] = FH1_PAD_BTN_R1,
         };
         fh1_pad_state_t st = { .keys = s_web_keys, .time_ms = (uint32_t)(esp_timer_get_time() / 1000) };
         for (int i = 0; i < FH1_KEY_COUNT; i++) {
@@ -626,6 +631,111 @@ static esp_err_t shot_handler(httpd_req_t *req)
     return httpd_resp_send_chunk(req, NULL, 0);
 }
 
+static void url_decode(char *s);
+
+// GET /cmd?code=NNNNNN&c=<command>[&wait=ms]: a serial !command (without the !) run over Wi-Fi, for a unit on its
+// cell; the answer is the log it wrote within wait ms (300, up to 8000).
+static esp_err_t cmd_handler(httpd_req_t *req)
+{
+    char query[160] = "", code[12] = "", line[120] = "", wait_s[8] = "300";
+    httpd_req_get_url_query_str(req, query, sizeof(query));
+    httpd_query_key_value(query, "code", code, sizeof(code));
+    httpd_query_key_value(query, "c", line, sizeof(line));
+    httpd_query_key_value(query, "wait", wait_s, sizeof(wait_s));
+    if (strcmp(code, fh1_console_token()) != 0) {
+        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "code needed");
+        return ESP_FAIL;
+    }
+    if (!s_command_fn || !s_log) {
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no command handler");
+        return ESP_FAIL;
+    }
+    url_decode(line);
+    const int wait = atoi(wait_s);
+    portENTER_CRITICAL(&s_log_mux);
+    const size_t from = s_log_head;
+    portEXIT_CRITICAL(&s_log_mux);
+    s_command_fn(line);
+    vTaskDelay(pdMS_TO_TICKS(wait > 0 && wait <= 8000 ? wait : 300));
+    char *out = heap_caps_malloc(LOG_RING + 1, MALLOC_CAP_SPIRAM);
+    if (!out) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
+    portENTER_CRITICAL(&s_log_mux);
+    size_t head = s_log_head, start = head - from > LOG_RING ? head - LOG_RING : from;
+    for (size_t i = start; i < head; i++) out[i - start] = s_log[i % LOG_RING];
+    portEXIT_CRITICAL(&s_log_mux);
+    out[head - start] = 0;
+    utf8_clean(out);
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    const esp_err_t err = httpd_resp_sendstr(req, out);
+    heap_caps_free(out);
+    return err;
+}
+
+// GET /rec.wav?code=NNNNNN&ms=N[&cmd=<command>&at=ms]: the codec's input (a board with one: the FH1's mic) for N ms
+// (up to 3000), as a stereo 16-bit WAV at the sound output's rate, which must be on. For checking the audio path on a
+// PC. cmd: a serial !command run at ms into the recording (a sound to catch from its start).
+static char s_rec_cmd[64];
+static int s_rec_at;
+static void rec_cmd_task(void *arg)
+{
+    vTaskDelay(pdMS_TO_TICKS(s_rec_at));
+    if (s_command_fn) s_command_fn(s_rec_cmd);
+    vTaskDelete(NULL);
+}
+
+static esp_err_t rec_handler(httpd_req_t *req)
+{
+    char query[160] = "", code[12] = "", ms_s[8] = "1000", at_s[8] = "300";
+    httpd_req_get_url_query_str(req, query, sizeof(query));
+    httpd_query_key_value(query, "code", code, sizeof(code));
+    httpd_query_key_value(query, "ms", ms_s, sizeof(ms_s));
+    s_rec_cmd[0] = 0;
+    httpd_query_key_value(query, "cmd", s_rec_cmd, sizeof(s_rec_cmd));
+    httpd_query_key_value(query, "at", at_s, sizeof(at_s));
+    url_decode(s_rec_cmd);
+    s_rec_at = atoi(at_s);
+    if (strcmp(code, fh1_console_token()) != 0) {
+        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "code needed");
+        return ESP_FAIL;
+    }
+    const int ms = atoi(ms_s);
+    const uint32_t rate = fh1_pcm5102a_rate();
+    const size_t n = (size_t)rate * (ms > 0 && ms <= 3000 ? ms : 1000) / 1000;
+    int16_t *buf = rate ? heap_caps_malloc(n * 4, MALLOC_CAP_SPIRAM) : NULL;
+    if (!buf) {
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, rate ? "no memory" : "no sound input (the output off?)");
+        return ESP_FAIL;
+    }
+    int16_t skip[256];
+    for (int i = 0; i < 8; i++) fh1_pcm5102a_read(skip, 128, 50);           // what queued before
+    if (s_rec_cmd[0]) xTaskCreate(rec_cmd_task, "rec_cmd", 3072, NULL, 4, NULL);
+    size_t got = 0;
+    for (int empty = 0; got < n && empty < 10;) {       // a rate change stops the input for a moment: ride it out
+        const int r = fh1_pcm5102a_read(buf + 2 * got, n - got < 512 ? n - got : 512, 200);
+        if (r <= 0) {
+            empty++;
+            continue;
+        }
+        empty = 0;
+        got += r;
+    }
+    const uint32_t data = got * 4;
+    uint8_t hdr[44] = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0 };
+    const uint32_t v[] = { 36 + data, rate, rate * 4 };
+    memcpy(hdr + 4, &v[0], 4);
+    memcpy(hdr + 24, &v[1], 4);
+    memcpy(hdr + 28, &v[2], 4);
+    hdr[32] = 4, hdr[34] = 16;
+    memcpy(hdr + 36, "data", 4);
+    memcpy(hdr + 40, &data, 4);
+    httpd_resp_set_type(req, "audio/wav");
+    esp_err_t err = httpd_resp_send_chunk(req, (const char *)hdr, sizeof(hdr));
+    for (size_t i = 0; err == ESP_OK && i < data; i += 4096)
+        err = httpd_resp_send_chunk(req, (const char *)buf + i, data - i < 4096 ? data - i : 4096);
+    heap_caps_free(buf);
+    return err == ESP_OK ? httpd_resp_send_chunk(req, NULL, 0) : err;
+}
+
 static esp_err_t index_handler(httpd_req_t *req)
 {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -848,6 +958,8 @@ void console_server_start(void)
         { .uri = "/ws", .method = HTTP_GET, .handler = ws_handler, .is_websocket = true },
         { .uri = "/upload", .method = HTTP_POST, .handler = upload_handler },
         { .uri = "/shot.bmp", .method = HTTP_GET, .handler = shot_handler },
+        { .uri = "/rec.wav", .method = HTTP_GET, .handler = rec_handler },
+        { .uri = "/cmd", .method = HTTP_GET, .handler = cmd_handler },
         { .uri = "/ota", .method = HTTP_POST, .handler = ota_handler },
         { .uri = "/coredump", .method = HTTP_GET, .handler = coredump_handler },
     };

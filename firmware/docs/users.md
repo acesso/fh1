@@ -38,8 +38,16 @@ never collides, with no central server and no reliable clock.
   formatting the internal storage keeps the identities. Optional **PIN** per user: the key is then locked with
   XChaCha20-Poly1305 under a key from Argon2id(PIN; 256 KB, 3 passes, ~130 ms).
 - **Backup**: a file on the SD card, `/sd/users/<name>-<TAG>.fh1u`, locked the same way with a passphrase
-  (1 MB, ~0.7 s), holding the key and the profile; restoring makes a local user (without the PIN, which
-  belongs to a unit).
+  (1 MB, ~0.7 s), holding the key and the profile, then the user's whole folder (saves, apps' data, settings) as a
+  tar: the profile moves to another FH1. Restoring makes a local user (without the PIN, which belongs to a unit);
+  their folder comes back with them when they are new there. Backups of the first version (key and profile only)
+  still restore.
+- **Their settings follow them**: the theme, the language, the system sounds and the volume are kept in the user's
+  folder (`prefs`) and put back when they become player 1; changed while they play, saved for them within two
+  seconds (`components/fh1_apps/apps_prefs.c`).
+- **Removing a user** asks twice (the safe answer first), and keeps all of them first, always, in internal storage
+  (`/int/removed-users/<name>-<TAG>.fh1r`: their record, their key as kept here, their folder); **Bring back** in
+  the Users menu restores one. A removal that cannot keep its copy does not happen.
 
 ## Users on a unit: owner, local users, visitors
 
@@ -98,7 +106,7 @@ a C port of that page's renderer, pixel-identical to it (checked on 432 renders:
 - **Drawing**: frames are drawn as they are shown (120 ms per frame) into PSRAM and shown as images
   (`fh1_ui_pixels`). Each shape is tested once per pixel into a mask; polygons are filled by rows.
 - **The editor** (Edit avatar; it opens by itself for a new user): the full figure, the face and the mini face,
-  animated; the choices (Left/Right or A change the focused one), an expression to preview, Random, and Save
+  animated; the choices (Left/Right or red change the focused one), an expression to preview, Random, and Save
   (with the user's PIN; the profile is signed again).
 - **In lists** a user is their animated mini face and their name, with badges over the face: a crown for the
   owner or a tag for a visitor, and their controller connected now in its colour.

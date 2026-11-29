@@ -24,6 +24,7 @@ void fh1_wifi_forget(void);                           // drop the saved network;
 
 void fh1_console_log_init(void);                 // capture the ESP log for the console (call early)
 const char *fh1_console_token(void);             // the 6-digit access code
+void fh1_console_set_command_fn(void (*fn)(const char *line));   // what GET /cmd runs (the serial !commands)
 // Another page on the console's server (no access code: the handler checks what it gets). Up to 4.
 void fh1_console_add_uri(const httpd_uri_t *u);
 

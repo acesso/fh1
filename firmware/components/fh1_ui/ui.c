@@ -94,6 +94,7 @@ struct fh1_win {
     void *close_user;
     void *owner;
     bool alert;                     // a message or a question (Hex: red)
+    bool grab;                      // takes every key while on top, Menu too: nothing else acts (fh1_win_grab_keys)
     signed char band;               // Hex: how its band was last drawn (-1 never, 0 dim, 1 focused, 2 alert)
     unsigned char phase;            // Hex: where the stripes are (they run, look_tick)
     short band_w;                   // Hex: the band image's width, as last set
@@ -118,7 +119,7 @@ static QueueHandle_t s_calls;
 static fh1_win_t *s_wins[MAX_WINS];    // bottom .. top; the top one has focus
 static int s_nwins;
 static int s_cascade;
-static lv_obj_t *s_tabs, *s_sbar, *s_clock, *s_clk_h, *s_clk_colon, *s_clk_m, *s_wifi[4], *s_sd, *s_batt, *s_batt_fill;
+static lv_obj_t *s_tabs, *s_sbar, *s_clock, *s_clk_h, *s_clk_colon, *s_clk_m, *s_wifi[4], *s_sd, *s_batt, *s_batt_fill, *s_batt_parts[2], *s_bolt;
 static fh1_ui_status_fn s_status_fn;
 static int s_bar_h;                    // height of each bar
 static volatile bool s_paused;         // a full-screen program owns the display
@@ -330,6 +331,19 @@ SPRITE(sp_lr,
     "...KDDDK...",
     "...KDDDK...",
     "...KKKKK...")
+// The shoulder buttons, L1 and R1, as two small pills: "press L1 or R1". Drawn bare, like the D-pad.
+SPRITE(sp_l1r1,
+    ".......................",
+    ".KKKKKKKKK...KKKKKKKKK.",
+    "KWWWWWWWWWK.KWWWWWWWWWK",
+    "KWDWWWWDWWK.KWDDWWWDWWK",
+    "KWDWWWDDWWK.KWDWDWDDWWK",
+    "KWDWWWWDWWK.KWDDWWWDWWK",
+    "KWDWWWWDWWK.KWDWDWWDWWK",
+    "KWDDDWDDDWK.KWDWDWDDDWK",
+    "KWWWWWWWWWK.KWWWWWWWWWK",
+    ".KKKKKKKKK...KKKKKKKKK.",
+    ".......................")
 
 // Button letters and shapes for the controller styles (fh1_gamepad_style): Xbox letters in their colours,
 // Nintendo letters in white, PlayStation shapes.
@@ -860,7 +874,7 @@ static const icon_def_t s_icon_defs[FH1_ICON_COUNT] = {
 
 static void make_sprites(void)
 {
-    sprite_t *all[] = { &sp_ball, &sp_sd, &sp_chip, &sp_menu, &sp_start, &sp_select, &sp_lr, &sp_ud,
+    sprite_t *all[] = { &sp_ball, &sp_sd, &sp_chip, &sp_menu, &sp_start, &sp_select, &sp_lr, &sp_ud, &sp_l1r1,
                         &sx_a, &sx_b, &sx_x, &sx_y, &sn_a, &sn_b, &sn_x, &sn_y,
                         &sp_ps_o, &sp_ps_x, &sp_ps_t, &sp_ps_s,
                         &ic_tray, &ic_arrow_down, &ic_arrow_up, &ic_fw_chip, &ic_fw_arrow, &ic_message,
@@ -893,6 +907,17 @@ void fh1_ui_set_menu_handler(fh1_ui_fn fn, void *arg)
 {
     s_menu_fn = fn;
     s_menu_arg = arg;
+}
+
+bool fh1_ui_is_paused(void) { return s_paused; }
+void fh1_ui_open_menu(void) { if (s_menu_fn) s_menu_fn(NULL); }
+
+static fh1_ui_fn s_paused_menu_fn;
+static void *s_paused_menu_arg;
+void fh1_ui_set_paused_menu_handler(fh1_ui_fn fn, void *arg)
+{
+    s_paused_menu_fn = fn;
+    s_paused_menu_arg = arg;
 }
 
 int fh1_ui_scale(void) { return s_u; }
@@ -958,6 +983,12 @@ static void frame_render(fh1_win_t *w, int mask);
 static void mote_set(fh1_win_t *w, bool on);
 
 static fh1_win_t *s_notice;            // the notice window, while one shows (on top of everything, drawn in focus)
+static struct {                         // a question over everything (fh1_ui_overlay_confirm)
+    fh1_win_t *win;
+    void (*cb)(bool yes, void *user);
+    void *user;
+} s_ask;
+static void ask_key(int key);
 static void ov_gone(fh1_win_t *w);
 
 static void restyle_one(fh1_win_t *w, bool on)
@@ -1650,7 +1681,7 @@ static void open_animated(fh1_win_t *win)
         return;
     }
     // Invisible, not hidden, while the outline grows: LVGL gives no focus to what is inside a hidden object,
-    // and the window's first item must be focused (cursor shown, A works) as soon as it is built.
+    // and the window's first item must be focused (cursor shown, red works) as soon as it is built.
     lv_obj_set_style_opa(win->box, LV_OPA_TRANSP, 0);
     win->ghost = plain(lv_obj_get_parent(win->box));
     lv_obj_add_style(win->ghost, &st_box, 0);
@@ -1820,6 +1851,7 @@ void fh1_win_set_title_rich(fh1_win_t *win, const fh1_ui_span_t *spans, int n)
 }
 void fh1_win_focus(fh1_win_t *win) { raise(win); }
 void fh1_win_on_key(fh1_win_t *win, fh1_win_key_cb cb, void *user) { win->key_cb = cb; win->key_user = user; }
+void fh1_win_grab_keys(fh1_win_t *win, bool on) { win->grab = on; }
 void fh1_win_on_close(fh1_win_t *win, fh1_win_close_cb cb, void *user) { win->close_cb = cb; win->close_user = user; }
 void fh1_win_set_owner(fh1_win_t *win, void *owner) { win->owner = owner; }
 
@@ -2129,8 +2161,8 @@ void fh1_ui_focus_index(fh1_win_t *win, int index)
 
 // ── Button chips and window footers ──
 // Each physical button has a chip, drawn in the style of player 1's controller (fh1_gamepad_style): the FH1's
-// caps by colour (A red, B yellow, X blue, Y green), an Xbox controller's letters in their colours, a Nintendo
-// one's letters, a PlayStation one's shapes, each for the button in the place the FH1 key comes from (A: the
+// caps by colour (red, yellow, blue, green: no letters), an Xbox controller's letters in their colours, a Nintendo
+// one's letters, a PlayStation one's shapes, each for the button in the place the FH1 key comes from (red: the
 // right face button: B on an Xbox pad, the circle on a PlayStation one). Start and Select are white pills with
 // an icon; Menu is a dark pill with a "three bars" icon. Chips change with the controller (checked twice a
 // second).
@@ -2138,11 +2170,11 @@ void fh1_ui_focus_index(fh1_win_t *win, int index)
 // The face buttons per style: the chip's colour and its letter or shape (NULL: colour alone).
 static void face_look(int style, int key, uint32_t *bg, sprite_t **icon)
 {
-    static const uint32_t caps[4] = { 0xe5302c, 0xf4c21f, 0x2f6fe8, 0x2fb36a };      // A, B, X, Y
+    static const uint32_t caps[4] = { 0xe5302c, 0xf4c21f, 0x2f6fe8, 0x2fb36a };      // red, yellow, blue, green
     static sprite_t *const xbox[4] = { &sx_b, &sx_a, &sx_y, &sx_x };                  // east, south, north, west
     static sprite_t *const nintendo[4] = { &sn_a, &sn_b, &sn_x, &sn_y };
     static sprite_t *const ps[4] = { &sp_ps_o, &sp_ps_x, &sp_ps_t, &sp_ps_s };
-    const int i = key - FH1_KEY_A;
+    const int i = key - FH1_KEY_RED;
     *bg = 0x26282c;
     *icon = NULL;
     if (style == FH1_KEYS_XBOX) *icon = xbox[i];
@@ -2153,7 +2185,7 @@ static void face_look(int style, int key, uint32_t *bg, sprite_t **icon)
 
 static void key_look(int style, int key, uint32_t *bg, sprite_t **icon)
 {
-    if (key >= FH1_KEY_A && key <= FH1_KEY_Y) {
+    if (key >= FH1_KEY_RED && key <= FH1_KEY_GREEN) {
         face_look(style, key, bg, icon);
         return;
     }
@@ -2174,7 +2206,7 @@ static void chip_decorate(lv_obj_t *c, int key, int style)
     lv_obj_clean(c);
     const int h = U(11);
     int w = h;
-    if (icon && (key < FH1_KEY_A || key > FH1_KEY_Y)) w = icon->dsc.header.w + U(6);   // a pill round its icon
+    if (icon && (key < FH1_KEY_RED || key > FH1_KEY_GREEN)) w = icon->dsc.header.w + U(6);   // a pill round its icon
     if (!(w & 1)) w++;                     // odd widths centre an odd icon exactly
     lv_obj_set_size(c, w, h);
     lv_obj_set_style_radius(c, LV_RADIUS_CIRCLE, 0);
@@ -2205,17 +2237,25 @@ static void chip_watch(lv_timer_t *t)
         if (s_chips[i].obj) chip_decorate(s_chips[i].obj, s_chips[i].key, style);
 }
 
+lv_obj_t *fh1_ui_key_chip_style(lv_obj_t *parent, int key, int style)
+{
+    lv_obj_t *c = plain(parent);
+    if (key < FH1_KEY_RED || key > FH1_KEY_MENU) key = FH1_KEY_MENU;
+    chip_decorate(c, key, style);
+    return c;
+}
+
 lv_obj_t *fh1_ui_key_chip(lv_obj_t *parent, int key)
 {
     lv_obj_t *c = plain(parent);
-    if (key == FH1_HINT_LEFTRIGHT || key == FH1_HINT_UPDOWN) {     // the D-pad: its own shape, no pill
-        sprite_t *sp = key == FH1_HINT_LEFTRIGHT ? &sp_lr : &sp_ud;
+    if (key == FH1_HINT_LEFTRIGHT || key == FH1_HINT_UPDOWN || key == FH1_HINT_L1R1) {   // their own shapes, no pill
+        sprite_t *sp = key == FH1_HINT_LEFTRIGHT ? &sp_lr : key == FH1_HINT_UPDOWN ? &sp_ud : &sp_l1r1;
         lv_obj_set_size(c, sp->dsc.header.w, sp->dsc.header.h);
         lv_obj_t *im = lv_image_create(c);
         lv_image_set_src(im, &sp->dsc);
         return c;
     }
-    if (key < FH1_KEY_A || key > FH1_KEY_MENU) key = FH1_KEY_MENU;
+    if (key < FH1_KEY_RED || key > FH1_KEY_MENU) key = FH1_KEY_MENU;
     if (s_chip_style < 0) s_chip_style = fh1_gamepad_style(0);
     if (!s_chip_timer) s_chip_timer = lv_timer_create(chip_watch, 500, NULL);
     chip_decorate(c, key, s_chip_style);
@@ -2246,15 +2286,16 @@ static void px_sprite(uint16_t *px, int w, int h, int x, int y, const sprite_t *
 
 int fh1_px_key(uint16_t *px, int w, int h, int x, int y, int key)
 {
-    if (key == FH1_HINT_LEFTRIGHT || key == FH1_HINT_UPDOWN) {
-        px_sprite(px, w, h, x, y, key == FH1_HINT_LEFTRIGHT ? &sp_lr : &sp_ud);
-        return x + 11;
+    if (key == FH1_HINT_LEFTRIGHT || key == FH1_HINT_UPDOWN || key == FH1_HINT_L1R1) {
+        const sprite_t *sp = key == FH1_HINT_LEFTRIGHT ? &sp_lr : key == FH1_HINT_UPDOWN ? &sp_ud : &sp_l1r1;
+        px_sprite(px, w, h, x, y, sp);
+        return x + (int)strlen(sp->rows[0]);
     }
-    if (key < FH1_KEY_A || key > FH1_KEY_MENU) return x;
+    if (key < FH1_KEY_RED || key > FH1_KEY_MENU) return x;
     uint32_t bg;
     sprite_t *icon;
     key_look(fh1_gamepad_style(0), key, &bg, &icon);
-    const bool round = key >= FH1_KEY_A && key <= FH1_KEY_Y;
+    const bool round = key >= FH1_KEY_RED && key <= FH1_KEY_GREEN;
     const int iw = icon ? (int)strlen(icon->rows[0]) : 0, ih = icon ? icon->h : 0;
     const int cw = round ? 11 : iw + 6, ch = 11;
     const uint16_t fill = to565(0xff000000u | bg), edge = to565(0xff000000u | 0x101014);
@@ -2557,7 +2598,7 @@ lv_obj_t *fh1_ui_slider(fh1_win_t *win, lv_obj_t *parent, const char *name, cons
 }
 
 // ── Views: a window with several pages side by side (one per device of a kind, say). A line on top names
-// the page shown; Left/Right slide to the next or previous one. Only the page shown takes focus. ──
+// the page shown; L1/R1 (or Left/Right) slide to the previous or next one. Only the page shown takes focus. ──
 
 #define MAX_VIEWS 8
 typedef struct ui_views {
@@ -2625,8 +2666,9 @@ int fh1_win_view(fh1_win_t *win) { return win->views ? win->views->cur : 0; }
 static bool views_key(fh1_win_t *win, int key)
 {
     ui_views_t *v = win->views;
-    if (v->n < 2 || (key != FH1_KEY_LEFT && key != FH1_KEY_RIGHT)) return false;
-    fh1_win_show_view(win, v->cur + (key == FH1_KEY_RIGHT ? 1 : -1));
+    const bool next = key == FH1_KEY_RIGHT || key == FH1_KEY_R1;
+    if (v->n < 2 || !(next || key == FH1_KEY_LEFT || key == FH1_KEY_L1)) return false;
+    fh1_win_show_view(win, v->cur + (next ? 1 : -1));
     return true;
 }
 
@@ -2651,7 +2693,7 @@ lv_obj_t *fh1_win_add_view(fh1_win_t *win, const char *title)
         lv_obj_set_style_border_side(v->head, LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_set_style_border_width(v->head, s_u, 0);
         lv_obj_set_style_border_color(v->head, lv_color_hex(s_theme->dim), 0);
-        fh1_ui_key_chip(v->head, FH1_HINT_LEFTRIGHT);
+        fh1_ui_key_chip(v->head, FH1_HINT_L1R1);
         v->head_label = lv_label_create(v->head);
         lv_obj_add_style(v->head_label, &st_text, 0);
         // The pages, side by side in a strip as wide as all of them, that slides; the body clips it. (A strip
@@ -2679,7 +2721,7 @@ lv_obj_t *fh1_win_add_view(fh1_win_t *win, const char *title)
 }
 
 // ── Paged lists: only the rows that fit exist; their texts come from the app when the page changes, so a
-// list of thousands costs no more than a page. Up/Down move (and cross pages), Left/Right turn pages. ──
+// list of thousands costs no more than a page. Up/Down move (and cross pages), L1/R1 (or Left/Right) turn pages. ──
 
 #define LIST_MAX_ROWS 24
 typedef struct ui_list {
@@ -2745,7 +2787,9 @@ static bool list_key(ui_list_t *l, int key)
     switch (key) {
     case FH1_KEY_UP: list_go(l, cur - 1); return true;
     case FH1_KEY_DOWN: list_go(l, cur + 1); return true;
+    case FH1_KEY_L1:
     case FH1_KEY_LEFT: list_go(l, cur - l->rows < 0 && cur != 0 ? 0 : cur - l->rows); return true;
+    case FH1_KEY_R1:
     case FH1_KEY_RIGHT: list_go(l, cur + l->rows >= l->count && cur != l->count - 1 ? l->count - 1 : cur + l->rows); return true;
     default: return false;
     }
@@ -3150,7 +3194,7 @@ static void confirm_no(void *user)
 static void confirm_closed(fh1_win_t *w, void *user)
 {
     confirm_t *c = user;
-    if (c->cb) c->cb(false, c->user);     // closed with B: counts as "no"
+    if (c->cb) c->cb(false, c->user);     // closed with yellow: counts as "no"
     free(c);
 }
 
@@ -3175,7 +3219,7 @@ void fh1_ui_confirm(const char *title, const char *text, void (*cb)(bool yes, vo
 }
 
 // ── On-screen keyboard: a 10 x 4 character grid and a row of SET / SPACE / DEL / OK ──
-// D-pad moves, A types, B deletes (or cancels when empty), SELECT changes the set, START is OK.
+// D-pad moves, red types, yellow deletes (or cancels when empty), SELECT changes the set, START is OK.
 
 #define KB_COLS 10
 #define KB_ROWS 5                       // 4 character rows + the special row
@@ -3256,14 +3300,14 @@ static bool kb_key(fh1_win_t *w, int key, void *user)
     case FH1_KEY_RIGHT: k->c = (k->c + 1) % KB_COLS; break;
     case FH1_KEY_SELECT: k->set = (k->set + 1) % 3; break;
     case FH1_KEY_START: kb_finish(k, true); return true;
-    case FH1_KEY_B:
+    case FH1_KEY_YELLOW:
         if (n == 0) {
             kb_finish(k, false);
             return true;
         }
         k->buf[n - 1] = 0;
         break;
-    case FH1_KEY_A:
+    case FH1_KEY_RED:
         if (k->r < 4) {
             kb_type(k, s_kb_sets[k->set][k->r][k->c]);
         } else {
@@ -3346,7 +3390,7 @@ static void kb_open(const char *title, const char *initial, size_t max_len, bool
             }
         }
     }
-    const fh1_hint_t hints[] = { { FH1_KEY_A, T("Type") }, { FH1_KEY_B, T("Delete") }, { FH1_KEY_SELECT, T("Letters") },
+    const fh1_hint_t hints[] = { { FH1_KEY_RED, T("Type") }, { FH1_KEY_YELLOW, T("Delete") }, { FH1_KEY_SELECT, T("Letters") },
                                  { FH1_KEY_START, T("Done") } };
     fh1_win_set_hints(w, hints, 4);
     fh1_win_on_key(w, kb_key, k);
@@ -3817,7 +3861,10 @@ void fh1_ui_pause(bool paused, bool repaint_all)
 // bars would otherwise be redrawn (and sent to an SPI panel) twice a second for nothing.
 static void status_tick(lv_timer_t *t)
 {
-    static int last_bars = -1, last_sd = -1, last_pads = -1, last_sound = -1, last_batt = -2, last_colon = -1;
+    static int last_bars = -1, last_sd = -1, last_pads = -1, last_sound = -1, last_batt = -3, last_colon = -1;
+    static uint32_t last_bcol;
+    static uint8_t charge_step;
+    static int unplugged_lvl = -1, last_plugged = -1;
     fh1_ui_status_t st = { 0 };
     if (s_status_fn) s_status_fn(&st);
     int bars = !st.wifi_up ? 0 : st.wifi_rssi > -55 ? 4 : st.wifi_rssi > -65 ? 3 : st.wifi_rssi > -75 ? 2 : 1;
@@ -3836,14 +3883,39 @@ static void status_tick(lv_timer_t *t)
     for (int i = 0; i < st.pads; i++) tray_pad(&s_tray[i], st.pad[i].kind, st.pad[i].rgb, st.pad[i].battery);   // redraws only on change
     if (st.sound != last_sound) { last_sound = st.sound; lv_obj_set_hidden(s_tray[4].img, !st.sound); }
     if (st.sound) tray_sound(&s_tray[4], st.volume);                                                               // likewise
-    const int batt = !st.battery ? -1 : st.battery_pct < 0 ? 0 : st.battery_pct > 100 ? 100 : st.battery_pct;
-    if (batt != last_batt) {
-        last_batt = batt;
-        lv_obj_set_hidden(s_batt, batt < 0);
-        if (batt >= 0) {
-            lv_obj_set_width(s_batt_fill, (U(10) - U(2)) * batt / 100);
-            lv_obj_set_style_bg_color(s_batt_fill, lv_color_hex(level_colour(batt, 100)), 0);
+    // The battery: its level in the level's colour; its level unknown (no voltage reading), dimmed and empty. On USB
+    // a bolt beside it: charging, a green bar filling up in five steps (one per tick) from the level it had before
+    // the plug went in (charging lifts the cell's voltage, so the level read then is near full), or from empty;
+    // charged, a steady full green bar.
+    int batt = -2;                       // -2: no battery, -1: level unknown
+    uint32_t bcol = 0;
+    const bool plugged = st.battery && (st.charging || st.charged);
+    if (plugged != last_plugged) { last_plugged = plugged; lv_obj_set_hidden(s_bolt, !plugged); }
+    if (st.battery) {
+        const int lvl = st.battery_pct < 0 ? -1 : st.battery_pct > 100 ? 100 : st.battery_pct;
+        if (!plugged && lvl >= 0) unplugged_lvl = lvl;
+        if (st.charged) {
+            batt = 100;
+            bcol = 0x2fb36a;
+        } else if (st.charging) {
+            const int from = unplugged_lvl < 0 ? 0 : unplugged_lvl >= 100 ? 75 : unplugged_lvl;
+            charge_step = (charge_step + 1) % 5;
+            batt = from + (100 - from) * charge_step / 4;
+            bcol = 0x2fb36a;
+        } else if (lvl >= 0) {
+            batt = lvl;
+            bcol = level_colour(lvl, 100);
+        } else {
+            batt = -1;
         }
+    }
+    if (batt != last_batt || bcol != last_bcol) {
+        if ((batt == -1) != (last_batt == -1))
+            for (int i = 0; i < 2; i++) icon_on(s_batt_parts[i], batt != -1);
+        last_batt = batt, last_bcol = bcol;
+        lv_obj_set_hidden(s_batt, batt == -2);
+        lv_obj_set_width(s_batt_fill, (U(10) - U(2)) * (batt < 0 ? 0 : batt) / 100);
+        if (batt >= 0) lv_obj_set_style_bg_color(s_batt_fill, lv_color_hex(bcol), 0);
     }
     // The colon follows the seconds: shown on even ones, hidden on odd ones, so it changes once a second
     // however often this runs.
@@ -3927,10 +3999,23 @@ static void build_desktop(void)
     lv_obj_add_style(nub, &st_icon, 0);
     lv_obj_set_size(nub, U(1), U(2));
     lv_obj_align(nub, LV_ALIGN_RIGHT_MID, -U(1), 0);
+    s_batt_parts[0] = outline, s_batt_parts[1] = nub;
     s_batt_fill = plain(outline);
     lv_obj_add_style(s_batt_fill, &st_icon, 0);
     lv_obj_set_size(s_batt_fill, 0, U(2));
     lv_obj_align(s_batt_fill, LV_ALIGN_LEFT_MID, 0, 0);
+    // On USB: a bolt, 4 x 6 units, row by row (first unit, length).
+    s_bolt = plain(s_sbar);
+    lv_obj_set_size(s_bolt, U(4), U(6));
+    lv_obj_set_style_margin_left(s_bolt, -U(2), 0);     // one unit from the battery, not the bar's three
+    static const uint8_t bolt[6][2] = { { 2, 2 }, { 1, 2 }, { 0, 4 }, { 1, 2 }, { 0, 2 }, { 0, 1 } };
+    for (int r = 0; r < 6; r++) {
+        lv_obj_t *run = plain(s_bolt);
+        lv_obj_add_style(run, &st_icon, 0);
+        lv_obj_set_size(run, U(bolt[r][1]), U(1));
+        lv_obj_set_pos(run, U(bolt[r][0]), U(r));
+    }
+    lv_obj_set_hidden(s_bolt, true);
     lv_obj_t *spacer = plain(s_sbar);
     lv_obj_set_flex_grow(spacer, 1);
     lv_obj_set_height(spacer, 1);
@@ -3957,14 +4042,22 @@ static void handle_key(int key)
 {
     fh1_win_t *w = top();
     const int v = s_theme->voice;
-    if (key == FH1_KEY_MENU || (!w && key == FH1_KEY_A)) {
+    if (s_ask.win) {                          // a question over everything
+        ask_key(key);
+        return;
+    }
+    if (w && w->grab) {                       // a window that takes every key: only its own callback sees them
+        if (w->key_cb) w->key_cb(w, key, w->key_user);
+        return;
+    }
+    if (key == FH1_KEY_MENU || (!w && key == FH1_KEY_RED)) {
         ui_sound(v, UI_SND_SELECT);
         if (s_menu_fn) s_menu_fn(s_menu_arg);
         return;
     }
     if (!w) return;
-    if (key == FH1_KEY_A) ui_sound(v, UI_SND_SELECT);
-    else if (key == FH1_KEY_B) ui_sound(v, UI_SND_BACK);
+    if (key == FH1_KEY_RED) ui_sound(v, UI_SND_SELECT);
+    else if (key == FH1_KEY_YELLOW) ui_sound(v, UI_SND_BACK);
     else if (key == FH1_KEY_UP || key == FH1_KEY_DOWN || key == FH1_KEY_LEFT || key == FH1_KEY_RIGHT) ui_sound(v, UI_SND_MOVE);
     if (slider_key(w, key)) return;
     if (w->views && views_key(w, key)) return;
@@ -3979,12 +4072,12 @@ static void handle_key(int key)
     case FH1_KEY_RIGHT:
         lv_group_focus_next(w->group);
         break;
-    case FH1_KEY_A: {
+    case FH1_KEY_RED: {
         lv_obj_t *f = lv_group_get_focused(w->group);
         if (f) lv_obj_send_event(f, LV_EVENT_CLICKED, NULL);
         return;
     }
-    case FH1_KEY_B:
+    case FH1_KEY_YELLOW:
         fh1_win_close(w);
         return;
     case FH1_KEY_SELECT:
@@ -4164,7 +4257,16 @@ static void lend_start(void)
     s_lend = LEND_ON;
 }
 
-static bool lend_over(void) { return !s_notice || fh1_app_quit_requested(); }
+static volatile bool s_sleep;               // the system asleep (fh1_ui_sleep): a program keeps the screen lent
+static fh1_ui_fn s_wake_fn;
+static bool lend_over(void) { return (!s_notice && !s_sleep) || fh1_app_quit_requested(); }
+
+void fh1_ui_sleep(bool on, fh1_ui_fn wake)
+{
+    s_wake_fn = wake;
+    s_sleep = on;
+    if (on && s_paused) fh1_app_request_yield(true);   // a full-screen program stops at its frame's end, frozen
+}
 
 static void lend_end(void)
 {
@@ -4177,6 +4279,45 @@ static void lend_end(void)
     fh1_app_request_yield(false);
     ui_freeze();
     s_lend = LEND_DONE;
+}
+
+// ── A question over a program's picture (fh1_ui_overlay_confirm): a notice window with the text, red yes, yellow
+// (or Menu) no. The program lends the screen while it shows. ──
+
+static void ask_answer(bool yes)
+{
+    fh1_win_t *w = s_ask.win;
+    void (*cb)(bool, void *) = s_ask.cb;
+    void *user = s_ask.user;
+    memset(&s_ask, 0, sizeof(s_ask));
+    if (w) close_animated(w);
+    ui_sound(s_theme->voice, yes ? UI_SND_SELECT : UI_SND_BACK);
+    if (cb) cb(yes, user);
+}
+
+static void ask_key(int key)
+{
+    if (key == FH1_KEY_RED) ask_answer(true);
+    else if (key == FH1_KEY_YELLOW || key == FH1_KEY_MENU) ask_answer(false);
+}
+
+void fh1_ui_overlay_confirm(const char *title, const char *text, void (*cb)(bool yes, void *user), void *user)
+{
+    if (s_ask.win || s_notice) return;          // one notice at a time
+    const int W = U(220), H = U(96);             // as fh1_ui_confirm's: three lines of text and the hints
+    fh1_win_t *w = win_build(lv_layer_top(), title, (s_w - W) / 2, (s_h - H) / 2, W, H);
+    w->notice = true;
+    s_notice = s_ask.win = w;
+    s_ask.cb = cb, s_ask.user = user;
+    lv_obj_set_scrollable(w->body, false);
+    lv_obj_t *l = fh1_ui_label(w->body, text);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(l, LV_PCT(100));
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Close") }, { FH1_KEY_YELLOW, T("Back") } };
+    fh1_win_set_hints(w, h, 2);
+    if (s_paused) fh1_app_request_yield(true);  // the program lends the screen: the question shows over its picture
+    restyle();
+    open_animated(w);
 }
 
 // ── Graceful restart (FH1_EV_SHUTDOWN): the running program closes (and saves), the windows close one by
@@ -4199,7 +4340,7 @@ static void shutdown_step(lv_timer_t *t)
     if (s_notice && now - s_shut_t0 < 6000) return;           // an overlay finishing ("Restarting...")
     if (now - s_shut_last < 450) return;                      // the last window's animation
     ESP_LOGI(TAG, "restarting");
-    esp_restart();
+    fh1_system_end();                                         // a restart, or off (Desligar)
 }
 
 static void on_shutdown(fh1_event_id_t id, const void *data, size_t len, void *user)
@@ -4230,8 +4371,16 @@ static void ui_task(void *arg)
         t0 = esp_timer_get_time();
         fh1_input_event_t ev;
         while (fh1_input_get(&ev)) {
-            // While paused (or lending the screen), keys belong to the program; while shutting down, to nobody.
-            if (ev.pressed && !s_paused && !s_shut) handle_key(ev.key);
+            // While paused (or lending the screen), keys belong to the program, but Menu (the system's: its own
+            // handler) and a question over its picture's answer; while shutting down, to nobody.
+            if (!ev.pressed || s_shut) continue;
+            if (s_sleep) {                             // asleep: a key only wakes it (and does nothing else)
+                if (s_wake_fn) s_wake_fn(NULL);
+                continue;
+            }
+            if (!s_paused) handle_key(ev.key);
+            else if (s_ask.win) ask_key(ev.key);
+            else if (ev.key == FH1_KEY_MENU && s_paused_menu_fn && !s_notice) s_paused_menu_fn(s_paused_menu_arg);
         }
         if (s_paused && s_lend == LEND_ASKED) lend_start();
         if (s_paused && s_lend != LEND_ON) {

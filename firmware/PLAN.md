@@ -6,10 +6,10 @@ music player, the Bluetooth bridge and users. Building and using it: [README.md]
 
 ## Constraints
 
-- **Buttons, not touch.** The interface is driven by the D-pad (the stick), A, B, X, Y, Start, Select and Menu. Even on boards that have a touch screen, touch is not the way to use it.
+- **Buttons, not touch.** The interface is driven by the D-pad (the stick), the red, yellow, blue and green buttons, Start, Select and Menu. Even on boards that have a touch screen, touch is not the way to use it.
 - **Retro windows, not a phone UI.** Windows cascade over a desktop. They have title bars, rounded corners, hard 1–2 px borders and a pixel font. There are no full-screen cards, swipes or kinetic scrolling.
 - **Apps are packages.** An app can be copied to the SD card (or uploaded), then installed and uninstalled from the device. A full firmware flash is only needed for the base system.
-- **Two boards.** The same base system and apps run on the FH1 and on the Guition 4848S040 dev board. Only a thin board layer differs.
+- **Two boards.** The same base system and apps run on the FH1 (the target) and on the Guition 4848S040, the dev board it started on (kept for development, not for the long term). Only a thin board layer differs.
 
 ## Toolchain
 
@@ -29,8 +29,8 @@ with `-O2`.
 |---|---|---|
 | MCU | ESP32-S3 N16R8 | ESP32-S3 N16R8 (8 MB PSRAM in the chip, 16 MB flash) |
 | Display | 2.8" ST7789, 320 × 240, SPI | 4" ST7701S, 480 × 480, parallel RGB |
-| Input | Stick, A B X Y, Start, Select, Menu (via two MCP23017) | Touch only. No buttons apart from BOOT and RST |
-| Storage | micro-SD (1-bit SDMMC) | micro-SD |
+| Input | Stick, red yellow blue green, L1 R1, Start, Select, Menu (via two MCP23017) | Touch only. No buttons apart from BOOT and RST |
+| Storage | micro-SD (4-bit SDMMC) | micro-SD |
 | Audio | ES8311 and speaker | a PCM5102A module on the `H1` header (see [Dev-board audio](#dev-board-audio-a-pcm5102a-module)) |
 | Radio | E28 (SX1281 LoRa) | none |
 | USB | Native USB-C | CH340 USB-serial (reliable only up to 460800 baud for long reads) |
@@ -62,7 +62,7 @@ ESP-IDF v6.1
 ```
 
 - **Board layer.** It declares which devices the board *may* have, and on which bus, address or pins. Everything above it asks the device manager, never the board directly.
-- **Input events.** All input becomes the same events (`UP`, `DOWN`, `LEFT`, `RIGHT`, `A`, `B`, `X`, `Y`, `START`, `SELECT`, `MENU`, pressed or released, with repeat), whether it comes from the dev console, serial keys or a gamepad.
+- **Input events.** All input becomes the same events (`UP`, `DOWN`, `LEFT`, `RIGHT`, `RED`, `YELLOW`, `BLUE`, `GREEN`, `START`, `SELECT`, `MENU`, pressed or released, with repeat), whether it comes from the dev console, serial keys or a gamepad.
 
 ## Devices and capabilities
 
@@ -108,15 +108,15 @@ Each class has one small interface (a table of functions) that every driver impl
 | `audio.out` | open, write, volume, close | es8311 (+ NS4150B amp) | pcm5102a; a bridge's speaker |
 | `audio.in` | open, read, gain, close | es8311 | null |
 | `radio.lora` | config, send, receive (async), rssi, sleep | sx1281 (E28) | null |
-| `input.buttons` | state, events | mcp23017 (A B X Y, Start, Select) + GPIO0 (Menu) | dev console, serial keys |
+| `input.buttons` | state, events | mcp23017 (red yellow blue green, Start, Select) + GPIO0 (Menu) | dev console, serial keys |
 | `input.stick` | x, y (raw and calibrated), as D-pad events | ADC1 (GPIO2, GPIO4) | dev console |
 | `input.gamepad` | as buttons + sticks, triggers, motion, rumble, light | through a bridge | through a bridge, dev console |
 | `sensor.imu` | accel, gyro, steps, motion wake | qmi8658 | null |
 | `rtc` | time, alarm | pcf8563 | null (system time from SNTP) |
-| `storage.sd` | mount, unmount, card info; hot-plug | SDMMC 1-bit + DET on MCP #1 | SD slot |
+| `storage.sd` | mount, unmount, card info; hot-plug | SDMMC 4-bit (DET on MCP #1 not read yet) | SD over SPI |
 | `power.battery` | voltage, percent, charging | divider on GPIO6 + charger CHRG/STDBY on MCP #2 | null |
 | `display.backlight` | level | PWM | PWM |
-| `light.buttons` | per-button LED, brightness | mcp23017 + PWM on GPIO44 | null |
+| `light.buttons` | per-button LED, on or off (`fh1_board_lights`, SDK `fh1_lights_set`) | mcp23017 | null |
 | `link.bridge` | link state, devices, commands | BLE or Wi-Fi | BLE or Wi-Fi |
 
 Wi-Fi and Bluetooth are devices too, so the user can switch them off and apps see `WIFI` or `BLE` go away.
@@ -152,12 +152,12 @@ A desktop with cascading windows, operated by buttons.
 | Button | Action |
 |---|---|
 | D-pad | Move focus between controls in the focused window |
-| A | Activate |
-| B | Back, or close the window |
+| Red | Activate |
+| Yellow | Back, or close the window |
 | Select | Cycle the focused window through the stack |
 | Start | The window's own menu |
 | Menu | The launcher |
-| X, Y | App-defined |
+| Blue, green | App-defined |
 
 - **Look.** A bitmap pixel font (unscii-8, public domain, with Latin-1 accents), a small palette per theme.
   Themes: **Poke Gen1** (four greens) and **Poke Gen2** (white boxes, blue desktop), switched in Devices > Video.
@@ -166,7 +166,7 @@ A desktop with cascading windows, operated by buttons.
 - **Widgets:**
   - **Paged lists** (`fh1_ui_list`): rows for one page only, filled by a callback when the page turns, and a
     page line ("Page 2 of 14 · 340 items"). Any long list uses it.
-  - **Views** (`fh1_win_add_view`): a window with pages side by side, Left/Right to slide, a line on top naming
+  - **Views** (`fh1_win_add_view`): a window with pages side by side, L1/R1 (or Left/Right) to slide, a line on top naming
     the page; only the page shown takes focus.
   - **Sliders** (`fh1_ui_slider`): 0-100 % settings as a bar with the value in it; each step is previewed,
     the value is saved once the moving stops.
@@ -424,15 +424,15 @@ every file operation runs on a small helper task (`player_io`, 3.5 KB internal s
 buffer. The decoders allocate in PSRAM first (`shim/pl_alloc.h`). The output is stereo at the file's rate
 through `fh1_audio`. The last 8192 frames played are kept for the visualisers (`fh1_player_tap`).
 
-**Library window:** a paged list (the track playing marked with »). A plays and opens the deck, X opens the
-deck, Y stops, B closes (music plays on). The play mode (repeat all, repeat one, shuffle) is saved. Starting a
+**Library window:** a paged list (the track playing marked with »). Red plays and opens the deck, blue opens the
+deck, green stops, yellow closes (music plays on). The play mode (repeat all, repeat one, shuffle) is saved. Starting a
 game stops the music.
 
 **The deck** (`music_deck.c`): full screen, drawn straight into the logical screen through a back buffer (the
 window system paused), 30 frames a second on core 1. A seven-segment time, track and state, a 12-segment
 stereo level meter with a clipping light, the title scrolling, the position as a segmented bar. Four
-visualisers (X): **SPECTRUM**, **WATERFALL** (a spectrogram), **SCOPE** and **VECTOR** (goniometer), from a
-2048-point FFT. Four colour schemes (Y): amber, phosphor green, synthwave, Game Boy LCD.
+visualisers (blue): **SPECTRUM**, **WATERFALL** (a spectrogram), **SCOPE** and **VECTOR** (goniometer), from a
+2048-point FFT. Four colour schemes (green): amber, phosphor green, synthwave, Game Boy LCD.
 
 ## Extension board: a Bluetooth bridge
 
@@ -477,7 +477,7 @@ On connect the FH1 reads `info` and `devices`, registers each device, and subscr
 
 - **Gamepads** (`fh1_core/gamepad.c`, `fh1_gamepad.h`): the core keeps each gamepad's full state (every button,
   both sticks, both analog triggers, gyro and accelerometer) and its outputs (rumble, light, DualSense
-  adaptive triggers). Player 1's controller drives the interface (circle A, cross B, triangle X, square Y,
+  adaptive triggers). Player 1's controller drives the interface (circle red, cross yellow, triangle blue, square green,
   Options Start, Create Select, PS Menu, the left stick as the D-pad). `fh1_input_player_keys(n)` gives player
   n+1's keys to the emulators. Player LEDs show each controller's player number.
 - **System > Inputs and outputs:** players 1 and 2 (automatic, the FH1's own keys, or a chosen controller,

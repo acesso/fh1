@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <time.h>
 #include "fh1_sdk.h"
+#include "fh1_board.h"
 #include "apps_priv.h"
 #include "netplay.h"
 #include "fh1_ui.h"
@@ -129,16 +130,27 @@ fh1_win_t *fh1_app_window(const char *title, int w, int h)
 
 _Static_assert(sizeof(fh1_pad_t) == sizeof(fh1_pad_state_t), "fh1_pad_t is fh1_pad_state_t for apps");
 
+// A player's gamepad; player 1 with none plays on the device itself: its own controls (motion too).
+static bool pad_of(int player, fh1_gamepad_info_t *g)
+{
+    return fh1_gamepad_of_player(player, g) || (player == 0 && fh1_gamepad_local(g));
+}
+
 bool fh1_pad(int player, fh1_pad_t *out)
 {
     fh1_gamepad_info_t g;
     if (out && np_remote_pad(player, out)) return true;          // a network guest's (SDK 0.9)
-    if (!out || !fh1_gamepad_of_player(player, &g)) return false;
+    if (!out || !pad_of(player, &g)) return false;
     fh1_pad_state_t st;
     if (!fh1_gamepad_state(g.id, &st)) return false;
     memcpy(out, &st, sizeof(*out));
+    out->buttons &= ~FH1_PAD_BTN_SYSTEM;       // Menu (PS, Home) is the system's: leaving the app
+    out->keys &= ~(1u << FH1_KEY_MENU);
     return true;
 }
+
+// Apps' fh1_input_is_down: Menu is the system's (leaving the app), never down for them.
+static bool app_input_is_down(int key) { return key != FH1_KEY_MENU && fh1_input_is_down((fh1_key_t)key); }
 
 bool fh1_pad_info(int player, char *name, size_t n, uint32_t *rgb, bool *motion)
 {
@@ -150,7 +162,7 @@ bool fh1_pad_info(int player, char *name, size_t n, uint32_t *rgb, bool *motion)
         if (motion) *motion = w.motion;
         return true;
     }
-    if (!fh1_gamepad_of_player(player, &g)) return false;
+    if (!pad_of(player, &g)) return false;
     if (name && n) snprintf(name, n, "%s", g.name);
     if (rgb) *rgb = g.rgb;
     if (motion) *motion = (g.caps & FH1_PAD_CAP_MOTION) != 0;
@@ -163,6 +175,8 @@ void fh1_pad_motion(bool on)
     s_app.motion = on;
     fh1_gamepad_want_motion(on);
 }
+
+// SDK 0.11: the button lights.
 
 void fh1_pad_hold_keys(bool hold)
 {
@@ -911,7 +925,7 @@ static const struct esp_elfsym s_sdk_syms[] = {
     ESP_ELFSYM_EXPORT(fh1_ui_dim),
     ESP_ELFSYM_EXPORT(fh1_ui_message),
     ESP_ELFSYM_EXPORT(fh1_ui_confirm),
-    ESP_ELFSYM_EXPORT(fh1_input_is_down),
+    { "fh1_input_is_down", (void *)&app_input_is_down },
     ESP_ELFSYM_EXPORT(fh1_caps),
     ESP_ELFSYM_EXPORT(fh1_cap_name),
     ESP_ELFSYM_EXPORT(fh1_audio_open),
@@ -956,6 +970,11 @@ static const struct esp_elfsym s_sdk_syms[] = {
     // Small blocks in PSRAM (malloc keeps those under 4 KB in internal RAM, which Wi-Fi needs)
     ESP_ELFSYM_EXPORT(heap_caps_malloc), ESP_ELFSYM_EXPORT(heap_caps_realloc), ESP_ELFSYM_EXPORT(heap_caps_free),
     ESP_ELFSYM_EXPORT(heap_caps_get_free_size),
+    // SDK 0.11
+    ESP_ELFSYM_EXPORT(fh1_lights_available), ESP_ELFSYM_EXPORT(fh1_lights_set), ESP_ELFSYM_EXPORT(fh1_lights_auto),
+    ESP_ELFSYM_EXPORT(fh1_lights_blink), ESP_ELFSYM_EXPORT(fh1_lights_pattern), ESP_ELFSYM_EXPORT(fh1_lights_sequence),
+    ESP_ELFSYM_EXPORT(fh1_lights_cue), ESP_ELFSYM_EXPORT(fh1_lights_cue_result), ESP_ELFSYM_EXPORT(fh1_lights_cue_cancel),
+    ESP_ELFSYM_EXPORT(fh1_lights_shown),
     ESP_ELFSYM_END
 };
 
@@ -984,6 +1003,7 @@ static void unload(void)
     for (int i = 0; i < MAX_TIMERS; i++) fh1_app_timer_stop(i);
     fh1_pad_motion(false);             // what it asked of the gamepads, undone
     fh1_pad_hold_keys(false);
+    lights_reset();                    // the button lights it set or timed, back to each lit while held
     fh1_net_close();                   // its network game
     s_dev_n = 0;
     sfx_shutdown();                    // the mixer reads the app's samples: stopped before they go
@@ -1038,8 +1058,9 @@ esp_err_t run_start(const fh1_manifest_t *m, char *err, size_t n)
             snprintf(err, n, "missing assets: %s (install its package)", m->uses[i]);
             return ESP_ERR_NOT_FOUND;
         }
-    char path[96];
-    snprintf(path, sizeof(path), FH1_APPS_DIR "/%s/app.elf", m->id);
+    char dir[64], path[96];
+    pkg_app_dir(m, dir, sizeof(dir));
+    snprintf(path, sizeof(path), "%s/app.elf", dir);
     struct stat st;
     if (stat(path, &st) != 0 || st.st_size <= 0) {
         snprintf(err, n, "app.elf missing");
@@ -1067,7 +1088,7 @@ esp_err_t run_start(const fh1_manifest_t *m, char *err, size_t n)
     }
     s_app.m = *m;
     fh1_data_dir(m->id, s_app.data_dir, sizeof(s_app.data_dir));      // player 1's user's folder
-    snprintf(s_scr.app_dir, sizeof(s_scr.app_dir), FH1_APPS_DIR "/%s", m->id);
+    strlcpy(s_scr.app_dir, dir, sizeof(s_scr.app_dir));
     fh1_mkdirs(s_app.data_dir);
     s_app.loaded = true;
     s_app.exit_requested = false;

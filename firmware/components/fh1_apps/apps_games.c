@@ -1,5 +1,5 @@
 // The game library apps, one per console, all the same code: a paged list of the console's games in
-// /int/roms and /sd/roms (thousands are fine), A plays, X runs a speed test; MENU in a game opens its
+// /int/roms and /sd/roms (thousands are fine), red plays, blue runs a speed test; MENU in a game opens its
 // options over the frozen picture. An event's overlay pauses the game and shows over it; a system restart
 // closes the game (saving) first. Each console is a descriptor below (game_sys_t).
 #include <string.h>
@@ -104,6 +104,7 @@ static void list_item(int i, char *text, size_t len, int *icon, void *u)
 // ── Playing ──
 
 static void open_menu(void);
+static void ask_quit(void);
 
 static void close_game(void)
 {
@@ -122,7 +123,9 @@ static void after_play(void *arg)
                  s_res.title, s_res.kind, s_res.emu, s_res.draw, s_res.shown, s_res.rate);
         fh1_ui_message(T("Speed test"), t);
     } else if (s_game) {
-        open_menu();
+        // Menu: back to the system, the game closed (asked first); L1 or R1: the game's options.
+        if (fh1_input_last_pressed() == FH1_KEY_MENU) ask_quit();
+        else open_menu();
     }
 }
 
@@ -232,9 +235,27 @@ static void menu_quit(void *u)
     fh1_ui_pause(false, true);          // the whole desktop back
 }
 
+static void quit_answer(bool yes, void *u)
+{
+    if (!yes) {
+        resume();
+        return;
+    }
+    menu_quit(NULL);
+    fh1_ui_open_menu();                 // the launcher
+}
+
+static void ask_quit(void)
+{
+    char t[128];
+    snprintf(t, sizeof(t), T("Close %s? What is not saved is lost (L1 or R1 in the game: Save state)."),
+             s_res.title[0] ? s_res.title : s_game_sys->name);
+    fh1_ui_confirm(T("Back to the system"), t, quit_answer, NULL);
+}
+
 static bool menu_key(fh1_win_t *w, int key, void *u)
 {
-    if (key == FH1_KEY_B || key == FH1_KEY_MENU) {
+    if (key == FH1_KEY_YELLOW || key == FH1_KEY_L1 || key == FH1_KEY_R1) {
         menu_resume(NULL);
         return true;
     }
@@ -249,7 +270,7 @@ static void menu_closed(fh1_win_t *w, void *u)
 static void open_menu(void)
 {
     s_menu = fh1_win_create(s_res.title[0] ? s_res.title : s_game_sys->name, 200, 220);
-    const fh1_hint_t mh[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t mh[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(s_menu, mh, 2);
     fh1_win_on_key(s_menu, menu_key, NULL);
     fh1_win_on_close(s_menu, menu_closed, NULL);
@@ -269,7 +290,7 @@ static void pick(int i, void *u) { start(i, false); }
 
 static bool list_key(fh1_win_t *w, int key, void *u)
 {
-    if (key != FH1_KEY_X) return false;
+    if (key != FH1_KEY_BLUE) return false;
     start(fh1_ui_list_index(w), true);
     return true;
 }
@@ -294,8 +315,8 @@ static void open_library(const game_sys_t *sys)
     s_win = fh1_win_create(sys->name, 230, 180);
     if (!s_win) return;
     if (sys->spans) fh1_win_set_title_rich(s_win, sys->spans, sys->nspans);
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Play") }, { FH1_KEY_X, T("Test") }, { FH1_HINT_LEFTRIGHT, T("Page") },
-                             { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Play") }, { FH1_KEY_BLUE, T("Test") }, { FH1_HINT_L1R1, T("Page") },
+                             { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(s_win, h, 4);
     fh1_win_on_key(s_win, list_key, NULL);
     fh1_win_on_close(s_win, list_closed, NULL);

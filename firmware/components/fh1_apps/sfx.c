@@ -95,7 +95,10 @@ static void mixer(void *arg)
             else if (a < -24000) a = -24000 + (a + 24000) / 4;
             out[i] = (int16_t)(a > 32767 ? 32767 : a < -32768 ? -32768 : a);
         }
-        if (!audio) audio = fh1_audio_open(RATE);
+        if (!audio) {
+            audio = fh1_audio_open(RATE);
+            fh1_audio_set_aux(audio, true);                    // over the music, when it plays, not instead of it
+        }
         // The device paces the writes; without one (the null driver) the pass is paced here.
         if (fh1_audio_write(audio, out, BLOCK) != BLOCK) vTaskDelay(pdMS_TO_TICKS(BLOCK * 1000 / RATE));
     }

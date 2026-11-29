@@ -3,7 +3,7 @@
 
 An .fpk (named <id>_<version>.fpk) is an uncompressed ustar archive holding manifest.json, app.elf, SHA256SUMS, and optionally
 an icon and an assets/ folder. An asset package ("kind": "assets") has no app.elf: only assets/, installed once to
-/sd/assets/<id> ("where": "sd") or /int/assets/<id>, for every app that names it in "uses".
+/sd/assets/<id> (with an SD card in) or /int/assets/<id>, for every app that names it in "uses".
 
   fpk.py pack <app dir> [-o out.fpk]     app dir holds manifest.json and build/<name>.app.elf (or app.elf)
   fpk.py check <file.fpk>                verify layout, manifest and checksums, as the device would
@@ -21,7 +21,14 @@ import sys
 import tarfile
 import urllib.request
 
-SDK = (0, 10)                   # fh1_sdk.h: FH1_SDK_MAJOR, FH1_SDK_MINOR
+def _sdk_version():
+    """FH1_SDK_MAJOR and FH1_SDK_MINOR, read from the firmware's fh1_sdk.h (so this never lags behind it)."""
+    h = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "components", "fh1_sdk", "include", "fh1_sdk.h")
+    text = open(h).read()
+    return (int(re.search(r"#define FH1_SDK_MAJOR (\d+)", text).group(1)), int(re.search(r"#define FH1_SDK_MINOR (\d+)", text).group(1)))
+
+
+SDK = _sdk_version()            # fh1_sdk.h: FH1_SDK_MAJOR, FH1_SDK_MINOR
 CAPS = {"DISPLAY", "BACKLIGHT", "BUTTONS", "STICK_ANALOG", "TOUCH", "AUDIO_OUT", "AUDIO_IN", "SD", "WIFI", "BLE",
         "LORA", "IMU", "RTC", "BATTERY", "BUTTON_LIGHTS"}
 

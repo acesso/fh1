@@ -19,6 +19,17 @@ void fh1_ui_async(fh1_ui_fn fn, void *arg);     // run fn(arg) in the UI task
 void fh1_ui_on_devices_changed(fh1_ui_fn fn, void *arg);
 // What Menu does (the launcher sets this).
 void fh1_ui_set_menu_handler(fh1_ui_fn fn, void *arg);
+// Menu pressed while a full-screen program owns the screen (the program does not see it as a key of its own to act
+// on; the handler decides: a question over its picture, say). From the UI task.
+void fh1_ui_set_paused_menu_handler(fh1_ui_fn fn, void *arg);
+bool fh1_ui_is_paused(void);              // a full-screen program owns the screen
+// The system asleep (the screen dark): a full-screen program freezes (it lends the screen) until it wakes; a key
+// pressed while asleep calls wake (on the UI task) and does nothing else. From the UI task.
+void fh1_ui_sleep(bool on, fh1_ui_fn wake);
+void fh1_ui_open_menu(void);              // the launcher (the menu handler, as if nothing were running)
+// A question over everything, a full-screen program's picture too (it lends the screen meanwhile): red closes
+// (yes), yellow or Menu goes back (no). From the UI task.
+void fh1_ui_overlay_confirm(const char *title, const char *text, void (*cb)(bool yes, void *user), void *user);
 
 // The top bar shows the top-level menus as tabs, each with its icon (fh1_ui_icon_t, -1 none; icons may be NULL);
 // the current one is highlighted (current < 0: none).
@@ -32,6 +43,7 @@ typedef struct {
     bool battery;           // the device has a battery
     int battery_pct;
     bool charging;
+    bool charged;           // on USB, the charger done (its STDBY lit)
     // The tray: gamepads (an icon each, shaped by kind, in its colour, its battery as a gauge under it) and the
     // sound (a speaker whose waves show the volume).
     uint8_t pads;
@@ -85,6 +97,9 @@ void fh1_win_focus(fh1_win_t *win);
 fh1_win_t *fh1_win_top(void);                   // the focused window, or NULL
 bool fh1_win_is_open(fh1_win_t *win);
 void fh1_win_on_key(fh1_win_t *win, fh1_win_key_cb cb, void *user);
+// While on top, the window takes every key, Menu too: no closing, no window switching, no launcher (a controller
+// test). Its key callback, if any, still sees them; it must give the user its own way out.
+void fh1_win_grab_keys(fh1_win_t *win, bool on);
 void fh1_win_on_close(fh1_win_t *win, fh1_win_close_cb cb, void *user);
 void fh1_win_clear(fh1_win_t *win);              // empty the body, keeping the window
 // Ownership, so a packaged app's windows can be found and closed with it.
@@ -119,19 +134,22 @@ int fh1_ui_focused_index(fh1_win_t *win);         // index of the focused widget
 void fh1_ui_focus_index(fh1_win_t *win, int index);
 
 // ── Button chips and footers ──
-// A chip is a physical button drawn the way player 1's controller shows it (the FH1's caps by colour: A red,
-// B yellow, X blue, Y green; an Xbox pad's or a Nintendo pad's letters; a PlayStation pad's shapes), Start/Select
+// A chip is a physical button drawn the way player 1's controller shows it (the FH1's caps by colour: red,
+// yellow, blue, green, no letters; an Xbox pad's or a Nintendo pad's letters; a PlayStation pad's shapes), Start/Select
 // white pills, Menu a dark chip with a "three bars" icon. Chips follow a controller change on their own. Windows list their actions in a footer of
-// chips with a word each, apart from the content: (A) play  (X) test  (B) close.
+// chips with a word each, apart from the content: (red) play  (blue) test  (yellow) close.
 #define FH1_HINT_LEFTRIGHT 100        // the D-pad's left and right, as one chip
 #define FH1_HINT_UPDOWN 101           // its up and down
+#define FH1_HINT_L1R1 102             // the shoulder buttons, L1 and R1, as one chip
 #define FH1_HINT_CHARS 9              // a hint's word is cut to this many characters: keep them short
 // Footers are a grid of two columns: chip + word per cell, in the order given (left, right, next row...).
 typedef struct {
-    int key;                          // FH1_KEY_* or FH1_HINT_LEFTRIGHT
+    int key;                          // FH1_KEY_* or FH1_HINT_*
     const char *text;                 // already translated
 } fh1_hint_t;
 lv_obj_t *fh1_ui_key_chip(lv_obj_t *parent, int key);
+// A chip in a given controller's style (FH1_KEYS_*, fh1_gamepad_style_of), not following player 1's.
+lv_obj_t *fh1_ui_key_chip_style(lv_obj_t *parent, int key, int style);
 // The same chip into an RGB565 buffer (full-screen apps, SDK 0.8), 11 pixels high; returns the x after it.
 int fh1_px_key(uint16_t *px, int w, int h, int x, int y, int key);
 void fh1_win_set_hints(fh1_win_t *win, const fh1_hint_t *hints, int n);
@@ -203,7 +221,7 @@ int fh1_win_view(fh1_win_t *win);
 
 // ── Paged lists ──
 // For long lists (a thousand games): only the rows that fit on a page exist, filled by item() when the page
-// turns. Up/Down move and cross pages, Left/Right turn pages, A calls pick(). One per window, created after
+// turns. Up/Down move and cross pages, Left/Right turn pages, red calls pick(). One per window, created after
 // the footer (it fills the body). item() writes the text and an icon (fh1_ui_icon_t, or -1 for none).
 typedef void (*fh1_ui_list_item_cb)(int index, char *text, size_t len, int *icon, void *user);
 typedef void (*fh1_ui_list_pick_cb)(int index, void *user);

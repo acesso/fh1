@@ -17,8 +17,10 @@
 //     6: signature (64 bytes) }
 // A locked key: [1][salt 16][nonce 24][mac 16][seed 32 encrypted], key = Argon2id(PIN, salt; 256 KB, 3 passes),
 // XChaCha20-Poly1305 with the user id as associated data.
-// A backup file: "FH1U" [1][KiB u16][passes][salt 16][nonce 24][length u16] [mac 16][encrypted: seed 32, flags 1,
-// record]; key = Argon2id(passphrase, salt; 1 MB, 3 passes); the 50-byte header is the associated data.
+// A backup file: "FH1U" [version][KiB u16][passes][salt 16][nonce 24][length u16] [mac 16][encrypted: seed 32,
+// flags 1, record]; key = Argon2id(passphrase, salt; 1 MB, 3 passes); the 50-byte header is the associated data.
+// Version 2 goes on with the user's folder (their saves, apps' data, settings) as a plain tar: a whole profile that
+// moves to another FH1. Version 1 (key and record only) is still read.
 #include "esp_attr.h"
 #include <string.h>
 #include <stdio.h>
@@ -592,6 +594,8 @@ esp_err_t fh1_users_remove(const char *id)
     const int i = users_find(id);
     if (i < 0) return ESP_ERR_NOT_FOUND;
     if (strcmp(id, s_owner) == 0) return ESP_ERR_INVALID_STATE;
+    const esp_err_t kept = fh1_users_keep_removed(id, NULL, 0);   // all of them kept first, always
+    if (kept != ESP_OK) return kept;
     char k[16], dir[64];
     for (const char *kind = "pmk"; *kind; kind++) {
         nvs_key(*kind, id, k);
@@ -766,7 +770,7 @@ esp_err_t fh1_users_export(const char *id, const char *pin, const char *pass, ch
     uint8_t file[BACKUP_MAX], key[32];
     uint8_t *h = file;
     memcpy(h, "FH1U", 4);
-    h[4] = 1;
+    h[4] = 2;
     h[5] = BACKUP_BLOCKS & 0xff, h[6] = BACKUP_BLOCKS >> 8;
     h[7] = KDF_PASSES;
     esp_fill_random(h + 8, 16 + 24);
@@ -783,9 +787,14 @@ esp_err_t fh1_users_export(const char *id, const char *pin, const char *pass, ch
     snprintf(path, sizeof(path), FH1_USERS_BACKUP_DIR "/%s-%s.fh1u", s_users[i].name, s_users[i].tag);
     FILE *f = fopen(path, "wb");
     if (!f) return ESP_ERR_INVALID_STATE;
-    const bool ok = fwrite(file, BACKUP_HDR + 16 + len, 1, f) == 1;
+    char dir[64];
+    snprintf(dir, sizeof(dir), USERS_DIR "/%s", id);
+    const bool ok = fwrite(file, BACKUP_HDR + 16 + len, 1, f) == 1 && fh1_tar_write(f, dir) == ESP_OK;   // and their folder
     fclose(f);
-    if (!ok) return ESP_FAIL;
+    if (!ok) {
+        unlink(path);
+        return ESP_FAIL;
+    }
     if (path_out) strlcpy(path_out, path, n);
     ESP_LOGI(TAG, "backup of %s#%s: %s", s_users[i].name, s_users[i].tag, path);
     return ESP_OK;
@@ -812,17 +821,30 @@ esp_err_t fh1_users_import(const char *file, const char *pass, char id_out[FH1_U
     uint8_t buf[BACKUP_MAX + 1];
     FILE *f = fopen(path, "rb");
     if (!f) return ESP_ERR_NOT_FOUND;
-    const size_t n = fread(buf, 1, sizeof(buf), f);
-    fclose(f);
-    if (n < BACKUP_HDR + 16 + 33 || n > BACKUP_MAX || memcmp(buf, "FH1U", 4) != 0 || buf[4] != 1) return ESP_ERR_INVALID_ARG;
+    size_t n = fread(buf, 1, BACKUP_HDR, f);
+    const size_t len = n == BACKUP_HDR ? (size_t)(buf[48] | buf[49] << 8) : 0;
+    if (n != BACKUP_HDR || memcmp(buf, "FH1U", 4) != 0 || (buf[4] != 1 && buf[4] != 2) || len < 33 || len > 33 + REC_MAX) {
+        fclose(f);
+        return ESP_ERR_INVALID_ARG;
+    }
+    const int version = buf[4];
+    n += fread(buf + BACKUP_HDR, 1, 16 + len, f);
     const uint32_t blocks = buf[5] | buf[6] << 8, passes = buf[7];
-    const size_t len = buf[48] | buf[49] << 8;
-    if (blocks < 8 || blocks > 4096 || passes < 1 || passes > 10 || BACKUP_HDR + 16 + len != n) return ESP_ERR_INVALID_ARG;
+    if (blocks < 8 || blocks > 4096 || passes < 1 || passes > 10 || BACKUP_HDR + 16 + len != n) {
+        fclose(f);
+        return ESP_ERR_INVALID_ARG;
+    }
     uint8_t key[32], plain[33 + REC_MAX];
-    if (!kdf(pass, buf + 8, blocks, passes, key)) return ESP_ERR_NO_MEM;
+    if (!kdf(pass, buf + 8, blocks, passes, key)) {
+        fclose(f);
+        return ESP_ERR_NO_MEM;
+    }
     const int bad = crypto_aead_unlock(plain, buf + BACKUP_HDR, key, buf + 24, buf, BACKUP_HDR, buf + BACKUP_HDR + 16, len);
     crypto_wipe(key, sizeof(key));
-    if (bad) return ESP_ERR_INVALID_CRC;
+    if (bad) {
+        fclose(f);
+        return ESP_ERR_INVALID_CRC;
+    }
     fh1_user_t u;
     uint8_t sk[64], pk[32];
     esp_err_t r = fh1_users_verify_record(plain + 33, len - 33, &u);
@@ -831,10 +853,12 @@ esp_err_t fh1_users_import(const char *file, const char *pass, char id_out[FH1_U
     if (r == ESP_OK && memcmp(pk, u.pk, 32) != 0) r = ESP_ERR_INVALID_CRC;
     if (r != ESP_OK) {
         crypto_wipe(plain, sizeof(plain));
+        fclose(f);
         return r;
     }
     char k[16];
     const int i = users_find(u.id);
+    const bool fresh = i < 0;
     if (i >= 0) {                                   // already here: a newer profile updates it
         if (u.rev <= s_users[i].rev) r = ESP_ERR_INVALID_STATE;
         else {
@@ -857,9 +881,135 @@ esp_err_t fh1_users_import(const char *file, const char *pass, char id_out[FH1_U
         r = fh1_settings_set_blob(NS, k, plain + 33, len - 33) ? add_user(&u, plain) : ESP_FAIL;
     }
     crypto_wipe(plain, sizeof(plain));
+    if (r == ESP_OK && version >= 2 && fresh) {        // a new user here: their folder too (a user already here keeps theirs)
+        char dir[64];
+        snprintf(dir, sizeof(dir), USERS_DIR "/%s", u.id);
+        if (fh1_tar_extract(f, dir, 64u << 20) != ESP_OK) ESP_LOGW(TAG, "restore of %s: their folder came back in part", u.name);
+    }
+    fclose(f);
     if (r != ESP_OK) return r;
     if (id_out) strlcpy(id_out, u.id, FH1_USER_ID_LEN + 1);
     ESP_LOGI(TAG, "restored %s#%s (rev %lu)", u.name, u.tag, (unsigned long)u.rev);
+    users_changed();
+    return ESP_OK;
+}
+
+// ── Removed users, kept: before a user goes, all of them is kept in internal storage, to bring back from the Users
+// menu. "FH1R" [1], then three pieces as kept in NVS, each [length u16][bytes]: the record ('p'), the kind ('m'), the
+// key ('k': locked under their PIN if they had one); then their folder as tar. ──
+
+#define REMOVED_DIR "/int/removed-users"
+
+static bool put_piece(FILE *f, const uint8_t *d, size_t n)
+{
+    const uint8_t l[2] = { (uint8_t)(n & 0xff), (uint8_t)(n >> 8) };
+    return fwrite(l, 2, 1, f) == 1 && (!n || fwrite(d, n, 1, f) == 1);
+}
+
+static bool get_piece(FILE *f, uint8_t *d, size_t max, size_t *n)
+{
+    uint8_t l[2];
+    if (fread(l, 2, 1, f) != 1) return false;
+    *n = l[0] | l[1] << 8;
+    return *n <= max && (!*n || fread(d, *n, 1, f) == 1);
+}
+
+esp_err_t fh1_users_keep_removed(const char *id, char *path_out, size_t n)
+{
+    const int i = users_find(id);
+    if (i < 0) return ESP_ERR_NOT_FOUND;
+    uint8_t piece[3][160];
+    size_t len[3];
+    char k[16];
+    for (int p = 0; p < 3; p++) {
+        nvs_key("pmk"[p], id, k);
+        len[p] = sizeof(piece[p]);
+        if (!fh1_settings_get_blob(NS, k, piece[p], &len[p])) len[p] = 0;
+    }
+    if (!len[0] || !len[2]) return ESP_ERR_NOT_FOUND;
+    fh1_mkdirs(REMOVED_DIR);
+    char path[96];
+    struct stat st;
+    for (int k2 = 1; k2 < 100; k2++) {                     // a name not taken (the same user removed twice)
+        snprintf(path, sizeof(path), REMOVED_DIR "/%s-%s%s%.0d.fh1r", s_users[i].name, s_users[i].tag, k2 > 1 ? "-" : "", k2 > 1 ? k2 : 0);
+        if (stat(path, &st) != 0) break;
+    }
+    FILE *f = fopen(path, "wb");
+    if (!f) return ESP_FAIL;
+    char dir[64];
+    snprintf(dir, sizeof(dir), USERS_DIR "/%s", id);
+    const bool ok = fwrite("FH1R\x01", 5, 1, f) == 1 && put_piece(f, piece[0], len[0]) && put_piece(f, piece[1], len[1]) &&
+                    put_piece(f, piece[2], len[2]) && fh1_tar_write(f, dir) == ESP_OK;
+    fclose(f);
+    crypto_wipe(piece, sizeof(piece));
+    fh1_int_info_changed();
+    if (!ok) {
+        unlink(path);
+        return ESP_FAIL;
+    }
+    if (path_out) strlcpy(path_out, path, n);
+    ESP_LOGI(TAG, "kept %s#%s before removing: %s", s_users[i].name, s_users[i].tag, path);
+    return ESP_OK;
+}
+
+int fh1_users_removed(char names[][40], int max)
+{
+    DIR *d = opendir(REMOVED_DIR);
+    if (!d) return 0;
+    int k = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && k < max) {
+        const size_t l = strlen(e->d_name);
+        if (l > 5 && l < 40 && strcasecmp(e->d_name + l - 5, ".fh1r") == 0) strlcpy(names[k++], e->d_name, 40);
+    }
+    closedir(d);
+    return k;
+}
+
+esp_err_t fh1_users_restore_removed(const char *file, char id_out[FH1_USER_ID_LEN + 1])
+{
+    char path[96];
+    snprintf(path, sizeof(path), REMOVED_DIR "/%s", file);
+    FILE *f = fopen(path, "rb");
+    if (!f) return ESP_ERR_NOT_FOUND;
+    uint8_t head[5], piece[3][160];
+    size_t len[3];
+    esp_err_t r = ESP_OK;
+    if (fread(head, 5, 1, f) != 1 || memcmp(head, "FH1R\x01", 5) != 0) r = ESP_ERR_INVALID_ARG;
+    for (int p = 0; p < 3 && r == ESP_OK; p++)
+        if (!get_piece(f, piece[p], sizeof(piece[p]), &len[p])) r = ESP_ERR_INVALID_ARG;
+    fh1_user_t u;
+    if (r == ESP_OK) r = fh1_users_verify_record(piece[0], len[0], &u);
+    if (r == ESP_OK && users_find(u.id) >= 0) r = ESP_ERR_INVALID_STATE;              // here already
+    if (r == ESP_OK && s_n >= FH1_USERS_MAX) r = ESP_ERR_NO_MEM;
+    if (r == ESP_OK && !fh1_users_name_check(u.name, NULL, NULL, 0, NULL)) r = ESP_ERR_INVALID_SIZE;   // the name is taken
+    char k[16];
+    for (int p = 0; p < 3 && r == ESP_OK; p++) {
+        if (!len[p]) continue;
+        nvs_key("pmk"[p], u.id, k);
+        if (!fh1_settings_set_blob(NS, k, piece[p], len[p])) r = ESP_FAIL;
+    }
+    if (r == ESP_OK) {
+        u.kind = len[1] && piece[1][0] == FH1_USER_VISITOR ? FH1_USER_VISITOR : FH1_USER_LOCAL;
+        u.pin = seed_locked(u.id);
+        s_users[s_n++] = u;
+        if (!s_owner[0]) {
+            strlcpy(s_owner, u.id, sizeof(s_owner));
+            fh1_settings_set_str(NS, "owner", s_owner);
+        }
+        resort();
+        save_list();
+        char dir[64];
+        snprintf(dir, sizeof(dir), USERS_DIR "/%s", u.id);
+        if (fh1_tar_extract(f, dir, 64u << 20) != ESP_OK) ESP_LOGW(TAG, "%s: their folder came back in part", u.name);
+    }
+    fclose(f);
+    crypto_wipe(piece, sizeof(piece));
+    if (r != ESP_OK) return r;
+    unlink(path);
+    fh1_int_info_changed();
+    if (id_out) strlcpy(id_out, u.id, FH1_USER_ID_LEN + 1);
+    ESP_LOGI(TAG, "brought back %s#%s", u.name, u.tag);
     users_changed();
     return ESP_OK;
 }

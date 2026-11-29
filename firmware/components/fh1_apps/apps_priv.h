@@ -14,6 +14,7 @@ typedef struct {
     uint32_t needs, wants;
     bool assets;                       // an asset package ("kind": "assets"): no code, installed once for every app
     bool on_sd;                        // an asset package's "where": "sd" (else internal)
+    bool home_sd;                      // installed on the SD card (FH1_SD_APPS_DIR), else in internal storage
     uint8_t nuses;
     char uses[FH1_USES_MAX][48];       // an app's asset packages ("uses")
 } fh1_manifest_t;
@@ -22,11 +23,25 @@ void sfx_shutdown(void);                   // sfx.c: every sound stopped, the mi
 // pkg.c
 esp_err_t pkg_manifest_parse(const char *json, fh1_manifest_t *m, char *err, size_t n);
 esp_err_t pkg_peek(const char *path, fh1_manifest_t *m, char *err, size_t n);
-esp_err_t pkg_install(const char *path, fh1_manifest_t *m, char *err, size_t n);
+// to_sd: on the SD card when one is in (else internal storage); false: internal storage.
+esp_err_t pkg_install(const char *path, fh1_manifest_t *m, bool to_sd, char *err, size_t n);
 // A package read from `in` as it comes (len bytes; an upload), no copy of it kept.
 esp_err_t pkg_install_stream(FILE *in, size_t len, fh1_manifest_t *m, char *err, size_t n);
-esp_err_t pkg_uninstall(const char *id);
+esp_err_t pkg_uninstall(const char *id, bool keep_data);   // keep_data: every user's saved data of it stays
+// An installed app's folder: /sd/apps/<id> or /int/apps/<id>.
+void pkg_app_dir(const fh1_manifest_t *m, char *out, size_t n);
 void pkg_migrate_ids(void);              // ids that carried their publisher ("org.fh1.isotest") to their short ones
+
+// apps_prefs.c: each user's settings (theme, language, sounds, volume) follow them (a UI timer)
+void prefs_init(void);
+
+// lights.c: the app is gone, every light layer cleared; the system asleep, every light off
+void lights_reset(void);
+void lights_dark(bool dark);
+
+// power.c: sleeping when nothing is pressed (a UI timer); off at once (Desligar)
+void power_init(void);
+void power_off(void);
 
 // run.c (UI task only)
 void run_init(void);

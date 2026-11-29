@@ -123,7 +123,7 @@ static void sync_player1(void)
 {
     portENTER_CRITICAL(&s_mux);
     int h = resolve(0);
-    uint32_t keys = h >= 0 && !s_mute ? s_pad[h].keys : 0;
+    uint32_t keys = h >= 0 && !s_mute && !s_pad[h].info.local ? s_pad[h].keys : 0;
     if (h >= 0 && s_pad[h].menu_since == UINT32_MAX) keys &= ~(1u << FH1_KEY_MENU);   // the hold that claimed player 1
     uint32_t changed = keys ^ s_p1_posted;
     s_p1_posted = keys;
@@ -159,6 +159,20 @@ static void sync_leds(void)
     }
     portEXIT_CRITICAL(&s_mux);
     for (int i = 0; i < n; i++) todo[i].ops->leds(todo[i].ctx, todo[i].mask);
+}
+
+bool fh1_gamepad_local(fh1_gamepad_info_t *out)
+{
+    bool ok = false;
+    portENTER_CRITICAL(&s_mux);
+    for (int i = 0; i < FH1_GAMEPADS_MAX && !ok; i++) {
+        if (s_pad[i].used && s_pad[i].info.local) {
+            *out = s_pad[i].info;
+            ok = true;
+        }
+    }
+    portEXIT_CRITICAL(&s_mux);
+    return ok;
 }
 
 int fh1_gamepad_add(const fh1_gamepad_info_t *info)
@@ -485,10 +499,14 @@ static bool has_word(const char *s, const char *w)        // case-insensitive "w
 int fh1_gamepad_style(int player)
 {
     fh1_gamepad_info_t g;
-    if (!fh1_gamepad_of_player(player, &g)) return FH1_KEYS_FH1;
-    if (g.kind == FH1_PAD_PLAYSTATION) return FH1_KEYS_PLAYSTATION;
-    if (g.kind == FH1_PAD_PRO || g.kind == FH1_PAD_JOYCON_L || g.kind == FH1_PAD_JOYCON_R) return FH1_KEYS_NINTENDO;
-    if (has_word(g.name, "xbox")) return FH1_KEYS_XBOX;
+    return fh1_gamepad_of_player(player, &g) ? fh1_gamepad_style_of(&g) : FH1_KEYS_FH1;
+}
+
+int fh1_gamepad_style_of(const fh1_gamepad_info_t *g)
+{
+    if (g->kind == FH1_PAD_PLAYSTATION) return FH1_KEYS_PLAYSTATION;
+    if (g->kind == FH1_PAD_PRO || g->kind == FH1_PAD_JOYCON_L || g->kind == FH1_PAD_JOYCON_R) return FH1_KEYS_NINTENDO;
+    if (has_word(g->name, "xbox")) return FH1_KEYS_XBOX;
     return FH1_KEYS_FH1;
 }
 

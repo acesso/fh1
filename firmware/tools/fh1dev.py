@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drive the device from the PC through its dev console (keys, screenshots, stats, console ops).
 
-  fh1dev.py keys A DOWN MENU ...       tap keys (names: up down left right a b x y start select menu)
+  fh1dev.py keys RED DOWN MENU ...     tap keys (names: up down left right red yellow blue green start select menu)
   fh1dev.py shot out.png [KEY ...]     tap keys, then save a screenshot (PNG needs Pillow; else .bmp)
   fh1dev.py stats [LINES]              uptime, memory, display health, the last log lines
   fh1dev.py watch SECONDS [KEY ...]    hold keys down and print stats every 2 s (games: watch for 'late'/'odd')

@@ -16,6 +16,7 @@
 #include "fh1_devices.h"
 #include "fh1_bridge.h"
 #include "fh1_users.h"
+#include "fh1_board.h"
 
 #define MAX_ROWS FH1_GAMEPADS_MAX
 
@@ -162,7 +163,7 @@ static void open_picker(int role)
     memset(&s_pick, 0, sizeof(s_pick));
     s_pick.win = w;
     s_pick.role = role;
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, pick_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);
@@ -200,7 +201,9 @@ static void open_picker(int role)
         for (size_t i = 0; i < fh1_dev_count() && k < MAX_ROWS + 2; i++) {
             fh1_device_t *d = fh1_dev_at(i);
             if (strncmp(d->cls, "audio.out", 9) != 0) continue;
-            if (strcmp(d->drv->name, "bridge-audio") == 0)       // a bridge's speaker: by the bridge
+            const bool bridge = strcmp(d->drv->name, "bridge-audio") == 0;
+            if (bridge && d->state != FH1_DEV_READY && strcmp(d->id, cur) != 0) continue;   // no bridge speaker linked
+            if (bridge)                                          // a bridge's speaker: by the bridge
                 snprintf(t, sizeof(t), FH1_SYM_BRIDGE "%s · %s", d->state == FH1_DEV_READY ? d->info : d->id, T(fh1_dev_state_name(d->state)));
             else
                 snprintf(t, sizeof(t), "%s (%s) · %s", d->id, d->drv->name, T(fh1_dev_state_name(d->state)));
@@ -248,7 +251,7 @@ static void claim_ui(void *arg)
     char t[64];
     snprintf(t, sizeof(t), "%s %s", g.name[0] ? g.name : T("Controller"), T("is player 1 now"));
     users_notify_player(0, t);
-    if (fh1_users_count()) users_pick_for_pad(s_claim_id);   // whose it is; B keeps it as it was
+    if (fh1_users_count()) users_pick_for_pad(s_claim_id);   // whose it is; yellow keeps it as it was
 }
 
 static void on_claim(const char *id)
@@ -270,7 +273,7 @@ void io_open(void)
     memset(&s_io, 0, sizeof(s_io));
     s_io.win = w;
     s_io.shown = -1;
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, io_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);
@@ -292,9 +295,9 @@ void io_open(void)
 static struct {
     fh1_win_t *win;
     char id[18];
-    lv_obj_t *icon, *player, *battery, *via, *model, *addr, *caps, *trig_btn, *owner;
+    lv_obj_t *icon, *player, *battery, *via, *model, *addr, *caps, *trig_btn, *owner, *lights_btn;
     lv_timer_t *timer;
-    int colour, trig;
+    int colour, trig, light;        // light: the lights test's step, 0 = each lit while its button is held
 } s_pad;
 
 static bool pad_info(fh1_gamepad_info_t *g, int *player)
@@ -323,10 +326,10 @@ static void pad_update(lv_timer_t *t)
     if (g.battery) snprintf(b, sizeof(b), "%u%%", g.battery * 100 / 255);
     fh1_ui_value_set(s_pad.battery, g.battery ? b : "-");
     snprintf(b, sizeof(b), FH1_SYM_BRIDGE "%s", g.via);
-    fh1_ui_value_set(s_pad.via, b);
+    fh1_ui_value_set(s_pad.via, g.local ? T("built in") : b);      // the device's own controls: no bridge, no address
     snprintf(b, sizeof(b), "%04x:%04x", g.vid, g.pid);
     fh1_ui_value_set(s_pad.model, g.vid || g.pid ? b : "-");
-    fh1_ui_value_set(s_pad.addr, g.id);
+    fh1_ui_value_set(s_pad.addr, g.local ? "-" : g.id);
     snprintf(b, sizeof(b), "%s%s%s%s%s", g.caps & FH1_PAD_CAP_RUMBLE ? T("rumble ") : "", g.caps & FH1_PAD_CAP_LIGHT ? T("light ") : "",
              g.caps & FH1_PAD_CAP_LEDS ? T("LEDs ") : "", g.caps & FH1_PAD_CAP_MOTION ? T("motion ") : "",
              g.caps & FH1_PAD_CAP_TRIGGERS ? T("triggers") : "");
@@ -368,6 +371,25 @@ static void pad_trigger(void *u)
     trig_text();
 }
 
+// The built-in controls' lights (fh1_board_lights), in turn: each lit while its button is held, then each one
+// alone, then all of them.
+static const char *const s_light_names[6] = { "red", "yellow", "blue", "green", "L1", "R1" };
+static void lights_step(bool next)
+{
+    const uint32_t have = fh1_board_lights_available();
+    for (int n = 0; next && n < 8; n++) {        // skip the lights this board has not
+        s_pad.light = (s_pad.light + 1) % 8;
+        if (s_pad.light == 0 || s_pad.light == 7 || (have & (1u << (s_pad.light - 1)))) break;
+    }
+    if (s_pad.light == 0) fh1_board_lights(-1);
+    else fh1_board_lights(s_pad.light == 7 ? (int32_t)have : (int32_t)(1u << (s_pad.light - 1)));
+    char b[48];
+    snprintf(b, sizeof(b), "%s: %s", T("Test lights"),
+             s_pad.light == 0 ? T("lit while held") : s_pad.light == 7 ? T("all") : T(s_light_names[s_pad.light - 1]));
+    fh1_ui_button_set_text(s_pad.lights_btn, b);
+}
+static void pad_lights(void *u) { lights_step(true); }
+
 static void pad_as_player(void *u)
 {
     fh1_gamepad_assign((int)(intptr_t)u, s_pad.id);
@@ -379,6 +401,7 @@ static void test_open(void *u);
 static void pad_closed(fh1_win_t *w, void *u)
 {
     if (s_pad.timer) lv_timer_delete(s_pad.timer);
+    if (s_pad.light) fh1_board_lights(-1);       // back to each lit while its button is held
     memset(&s_pad, 0, sizeof(s_pad));
 }
 
@@ -394,7 +417,7 @@ void pad_open(const char *id)
     memset(&s_pad, 0, sizeof(s_pad));
     s_pad.win = w;
     snprintf(s_pad.id, sizeof(s_pad.id), "%s", id);
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, pad_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);
@@ -404,6 +427,10 @@ void pad_open(const char *id)
     if (g.caps & FH1_PAD_CAP_TRIGGERS) {
         s_pad.trig_btn = fh1_ui_button(w, body, "", pad_trigger, NULL);
         trig_text();
+    }
+    if (g.local && fh1_board_lights_available()) {
+        s_pad.lights_btn = fh1_ui_button(w, body, "", pad_lights, NULL);
+        lights_step(false);
     }
     for (int p = 0; p < FH1_PLAYERS; p++) {
         char t[32];
@@ -424,12 +451,12 @@ void pad_open(const char *id)
 // The live test: everything the controller reports, twenty times a second, with its motion drawn: a tilt
 // bubble (gravity from the accelerometer), the three rotation rates as bars, a heading needle (the yaw rate
 // summed up; it drifts), and the strongest swing of the last second. Meanwhile its keys do not drive the
-// interface (when it is player 1) and motion is streamed. Holding Start or Select (a Joy-Con's + or -) for
-// 1.5 s closes it, as does PS / Home or the FH1's B.
+// interface (the window takes every key, the FH1's own too) and motion is streamed. Holding Menu (PS / Home) for
+// 3 s closes it; every other button only shows.
 // Axes as Bluepad32 gives them: gyro X pitch, Y yaw, Z roll (rad/s); accelerometer X right, Y up (9.81 at
 // rest), Z back (m/s^2).
 enum { TS_BTN, TS_LS, TS_RS, TS_L2, TS_R2, TS_SWING, TS_N };
-#define TS_HOLD_MS 1500
+#define TS_HOLD_MS 3000
 #define TS_BOX 56                      // a motion box's side, in units
 static struct {
     fh1_win_t *win;
@@ -442,7 +469,48 @@ static struct {
     float swing;                       // rad/s, the strongest lately
     lv_timer_t *timer;
     bool closing;
+    lv_obj_t *chips;                   // the Buttons row's chips and words, rebuilt when the buttons change
+    uint32_t shown;                    // the buttons they show (bit 31: "-", bit 30: "disconnected")
+    int style;                         // the tested controller's chips (FH1_KEYS_*)
 } s_test;
+
+// A word in the Buttons row after its chips, taking the rest of the row.
+static void ts_word(const char *text)
+{
+    lv_obj_t *l = fh1_ui_line(s_test.chips, text);
+    lv_obj_set_width(l, 1);
+    lv_obj_set_flex_grow(l, 1);
+}
+
+// The pressed buttons as the tested controller labels them: its face buttons, Start, Select and Home as chips
+// (an FH1's by colour, an Xbox or Nintendo pad's letters, a PlayStation pad's shapes), the rest as words.
+static void ts_buttons(uint32_t buttons, const char *none)
+{
+    const uint32_t what = buttons ? buttons : none ? 0x40000000u : 0x80000000u;
+    if (what == s_test.shown) return;
+    s_test.shown = what;
+    lv_obj_clean(s_test.chips);
+    if (!buttons) {
+        ts_word(none ? none : "-");
+        return;
+    }
+    static const struct { uint32_t btn; int key; } chip[] = {
+        { FH1_PAD_BTN_A, FH1_KEY_YELLOW }, { FH1_PAD_BTN_B, FH1_KEY_RED }, { FH1_PAD_BTN_X, FH1_KEY_GREEN },
+        { FH1_PAD_BTN_Y, FH1_KEY_BLUE }, { FH1_PAD_BTN_SELECT, FH1_KEY_SELECT }, { FH1_PAD_BTN_START, FH1_KEY_START },
+        { FH1_PAD_BTN_SYSTEM, FH1_KEY_MENU } };
+    for (size_t i = 0; i < sizeof(chip) / sizeof(chip[0]); i++)
+        if (buttons & chip[i].btn) fh1_ui_key_chip_style(s_test.chips, chip[i].key, s_test.style);
+    static const struct { uint32_t btn; const char *word; } words[] = {
+        { FH1_PAD_BTN_L1, "L1" }, { FH1_PAD_BTN_R1, "R1" }, { FH1_PAD_BTN_L2, "L2" }, { FH1_PAD_BTN_R2, "R2" },
+        { FH1_PAD_BTN_L3, "L3" }, { FH1_PAD_BTN_R3, "R3" }, { FH1_PAD_BTN_CAPTURE, "Cap" },
+        { FH1_PAD_BTN_UP, "\xE2\x86\x91" }, { FH1_PAD_BTN_DOWN, "\xE2\x86\x93" }, { FH1_PAD_BTN_LEFT, "\xE2\x86\x90" },
+        { FH1_PAD_BTN_RIGHT, "\xE2\x86\x92" } };
+    char b[64] = "";
+    int n = 0;
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++)
+        if ((buttons & words[i].btn) && n < (int)sizeof(b)) n += snprintf(b + n, sizeof(b) - n, "%s ", words[i].word);
+    if (n) ts_word(b);
+}
 
 static lv_obj_t *ts_box(lv_obj_t *parent, const char *title)
 {
@@ -560,34 +628,27 @@ static void test_update(lv_timer_t *t)
 {
     fh1_pad_state_t st;
     if (!fh1_gamepad_state(s_test.id, &st)) {
-        fh1_ui_value_set(s_test.v[TS_BTN], T("disconnected"));
+        ts_buttons(0, T("disconnected"));
         return;
     }
-    // Leaving: PS / Home at once; Start or Select held (every model has one of them).
+    // Leaving: Menu (PS / Home) held 3 s. Every other button only shows here.
     const uint32_t now = lv_tick_get();
-    if (st.buttons & (FH1_PAD_BTN_START | FH1_PAD_BTN_SELECT)) {
+    if (st.buttons & FH1_PAD_BTN_SYSTEM) {
         if (!s_test.hold_since) s_test.hold_since = now ? now : 1;
     } else {
         s_test.hold_since = 0;
     }
     const uint32_t held = s_test.hold_since ? now - s_test.hold_since : 0;
-    if (((st.buttons & FH1_PAD_BTN_SYSTEM) || held >= TS_HOLD_MS) && !s_test.closing) {
+    if (held >= TS_HOLD_MS && !s_test.closing) {
         s_test.closing = true;
         fh1_win_close(s_test.win);
         return;
     }
     char b[96] = "";
     if (held) snprintf(b, sizeof(b), T("Leaving... %u%%"), (unsigned)(held * 100 / TS_HOLD_MS));
-    else snprintf(b, sizeof(b), "%s", T("Hold Start or Select (+ or -) to leave."));
+    else snprintf(b, sizeof(b), "%s", T("Hold Menu (Home, PS) 3 s to leave."));
     if (strcmp(lv_label_get_text(s_test.hold), b) != 0) lv_label_set_text(s_test.hold, b);
-    static const char *const names[] = { "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "L3", "R3", "PS", "Sel", "Start", "Cap",
-                                         "\xE2\x86\x91", "\xE2\x86\x93", "\xE2\x86\x90", "\xE2\x86\x92" };
-    int n = 0;
-    b[0] = 0;
-    for (int i = 0; i < 18; i++) {
-        if (st.buttons & (1u << i)) n += snprintf(b + n, sizeof(b) - n, "%s ", names[i]);
-    }
-    fh1_ui_value_set(s_test.v[TS_BTN], n ? b : "-");
+    ts_buttons(st.buttons & 0x3FFFF, NULL);
     snprintf(b, sizeof(b), "%+4d %+4d", st.lx, st.ly);
     fh1_ui_value_set(s_test.v[TS_LS], b);
     snprintf(b, sizeof(b), "%+4d %+4d", st.rx, st.ry);
@@ -621,14 +682,28 @@ static void test_open(void *u)
     memset(&s_test, 0, sizeof(s_test));
     s_test.win = w;
     snprintf(s_test.id, sizeof(s_test.id), "%s", s_pad.id);
-    const fh1_hint_t h[] = { { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_MENU, T("Back, 3 s") } };
     fh1_win_set_hints(w, h, 1);
     fh1_win_on_close(w, test_closed, NULL);
+    fh1_win_grab_keys(w, true);              // the FH1's own keys too: only shown, no window actions
     lv_obj_t *body = fh1_win_body(w);
     s_test.hold = fh1_ui_line(body, "");
     ts_motion(body, g.rgb);
     s_test.v[TS_SWING] = fh1_ui_value(body, T("Swing"));
     s_test.v[TS_BTN] = fh1_ui_value(body, T("Buttons"));
+    s_test.style = fh1_gamepad_style_of(&g);
+    // The chips in place of the value's text: a row beside the name.
+    lv_obj_t *val = lv_obj_get_child(s_test.v[TS_BTN], 1);
+    lv_obj_set_hidden(val, true);
+    s_test.chips = lv_obj_create(s_test.v[TS_BTN]);
+    lv_obj_remove_style_all(s_test.chips);
+    lv_obj_set_scrollable(s_test.chips, false);
+    lv_obj_set_flex_grow(s_test.chips, 1);
+    lv_obj_set_height(s_test.chips, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_test.chips, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_test.chips, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(s_test.chips, 2, 0);
+    s_test.shown = 0xFFFFFFFFu;
     s_test.v[TS_LS] = fh1_ui_value(body, T("Left stick"));
     s_test.v[TS_RS] = fh1_ui_value(body, T("Right stick"));
     s_test.v[TS_L2] = fh1_ui_meter(body, "L2");

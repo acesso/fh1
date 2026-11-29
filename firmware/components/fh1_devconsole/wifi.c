@@ -21,6 +21,8 @@ static bool s_inited, s_started, s_connected;
 static char s_ip[16];
 static fh1_device_t *s_dev;
 
+static void time_synced(struct timeval *tv) { fh1_board_time_synced(); }
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
@@ -37,6 +39,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (!sntp_started) {
             esp_sntp_config_t sc = ESP_NETIF_SNTP_DEFAULT_CONFIG_MULTIPLE(2, ESP_SNTP_SERVER_LIST("a.ntp.br", "pool.ntp.org"));
             sc.wait_for_sync = false;
+            sc.sync_cb = time_synced;
             sntp_started = esp_netif_sntp_init(&sc) == ESP_OK;
         }
         ESP_LOGI(TAG, "connected, http://%s/ or http://%s.local/ (code %s)", s_ip, fh1_board_hostname(), fh1_console_token());

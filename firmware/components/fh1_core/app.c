@@ -10,7 +10,25 @@ bool fh1_app_should_yield(void) { return s_yield; }
 void fh1_app_request_quit(void) { s_quit = true; }
 bool fh1_app_quit_requested(void) { return s_quit; }
 
-static void force_restart(void *arg) { esp_restart(); }
+static volatile bool s_off;                             // switching off, not restarting
+static void (*s_off_fn)(void);
+
+void fh1_system_set_power_off(void (*fn)(void)) { s_off_fn = fn; }
+
+// The end of the shutdown: off (the board's deep sleep) when that was asked and the board can, else a restart.
+void fh1_system_end(void)
+{
+    if (s_off && s_off_fn) s_off_fn();                  // (does not return when it works)
+    esp_restart();
+}
+
+static void force_restart(void *arg) { fh1_system_end(); }
+
+void fh1_system_power_off(void)
+{
+    s_off = true;
+    fh1_system_restart();
+}
 
 void fh1_system_restart(void)
 {

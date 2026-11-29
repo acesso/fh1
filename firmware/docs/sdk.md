@@ -15,8 +15,9 @@ your app (C)  ──includes──▶  fh1_sdk.h
 build/<name>.app.elf  ──tools/fpk.py pack──▶  <id>_<version>.fpk  (manifest.json, app.elf, assets/, SHA256SUMS)
      │ upload (console or SD card), then install
      ▼
-/int/apps/<id>/  ──launch──▶  elf_loader loads app.elf into PSRAM, resolves its symbols against the
-                              firmware's table, calls app_main()
+/sd/apps/<id>/   ──launch──▶  elf_loader loads app.elf into PSRAM, resolves its symbols against the
+(/int/apps/<id>/              firmware's table, calls app_main()
+ without a card)
 ```
 
 - **The API** is [`components/fh1_sdk/include/fh1_sdk.h`](../components/fh1_sdk/include/fh1_sdk.h): every
@@ -29,8 +30,10 @@ build/<name>.app.elf  ──tools/fpk.py pack──▶  <id>_<version>.fpk  (man
   then: windows, timers, sounds, gamepad motion, held keys.
 - **The installer and launcher** are in [`components/fh1_apps/apps.c`](../components/fh1_apps/apps.c): packages
   from `/sd/packages` or `/int/packages`, checked (manifest, SDK version, checksums), unpacked into
-  `/int/apps/<id>/`, listed in the APPS menu.
-- **Versions:** `FH1_SDK_MAJOR.FH1_SDK_MINOR` (now 0.10). A minor version only adds functions; a major one
+  `/sd/apps/<id>/` when an SD card is in (it holds far more and reads about half again as fast: 10 MB/s against
+  6.7 MB/s on the FH1), else `/int/apps/<id>/`; a copy on the other medium is removed. Listed in the APPS menu; the
+  apps on a card show while it is in. `fh1_app_dir()` gives the app its folder, wherever it is.
+- **Versions:** `FH1_SDK_MAJOR.FH1_SDK_MINOR` (now 0.12). A minor version only adds functions; a major one
   means rebuilding apps. The installer refuses an app built for another major, or for a newer minor than the
   firmware has. The table of what each version added is in [`PLAN.md`](../PLAN.md) ("App packages").
 
@@ -90,7 +93,7 @@ idf.py elf                       # builds build/hello.app.elf only
 
 | Field | What |
 |---|---|
-| `id` | Short, lowercase (letters, digits, `.` `_` `-`): `taticas-da-ilha`. The install folder (`/int/apps/<id>`), the data folders and the package file (`<id>_<version>.fpk`) are named by it |
+| `id` | Short, lowercase (letters, digits, `.` `_` `-`): `taticas-da-ilha`. The install folder (`/sd/apps/<id>` or `/int/apps/<id>`), the data folders and the package file (`<id>_<version>.fpk`) are named by it |
 | `publisher` | Who makes it, reverse-DNS: `org.fh1`. The installer refuses a package whose id is installed from another publisher |
 | `name` | Up to 31 characters, shown in the APPS menu |
 | `version` | Up to 15 characters |
@@ -119,7 +122,7 @@ and write `manifest.json`. An app that draws in loops sets `CONFIG_COMPILER_OPTI
   drawn from shapes into a mask by row spans and drawn again only when their pose changes. Each is dressed as
   their player's avatar (`fh1_user_look`: body, all six hair styles, the tops and bottoms, accessories, colours;
   a gi and hakama for a player without a user); [`host/preview.c`](../apps/packages/duel/host/preview.c) draws
-  avatars beside their fighters on the PC. Y on the how-to screen plays over the network: one FH1 creates the
+  avatars beside their fighters on the PC. Green on the how-to screen plays over the network: one FH1 creates the
   duel, another joins it as player 2 (below, "Network play").
 - **Táticas da Ilha** ([`apps/packages/taticas-da-ilha`](../apps/packages/taticas-da-ilha), SDK 0.8): a full-screen tactics game on
   the isometric engine (below), with art and sound packs, per-user progress (it loads the new player's when
@@ -140,7 +143,7 @@ and write `manifest.json`. An app that draws in loops sets `CONFIG_COMPILER_OPTI
 |---|---|---|
 | Lifecycle | `fh1_sdk_version`, `fh1_app_id`, `fh1_app_exit`, `fh1_millis`, `fh1_app_timer` / `_stop`, `fh1_log` | 0.1 |
 | Windows | `fh1_app_window`, `fh1_win_body`, `_set_title`, `_close`, `_on_key`, `_on_close`; widgets: `fh1_ui_label`, `_button`, `_dim`, `_message`, `_confirm` | 0.1 |
-| Input | `fh1_input_is_down(FH1_KEY_*)`, key callbacks on windows | 0.1 |
+| Input | `fh1_input_is_down(FH1_KEY_*)`, key callbacks on windows; the face keys are by colour, `FH1_KEY_RED`, `_YELLOW`, `_BLUE`, `_GREEN` (the FH1's buttons have no letters) | 0.1 |
 | Capabilities | `fh1_caps`, `fh1_cap_name` | 0.1 |
 | Audio stream | `fh1_audio_open` / `_write` / `_set_volume` / `_close` (returns `FH1_UNAVAILABLE` without a sound device) | 0.1 |
 | Gamepads | `fh1_pad` (buttons, sticks, triggers, gyro, accelerometer), `fh1_pad_info`, `fh1_pad_motion`, `fh1_pad_hold_keys` | 0.2 |
@@ -153,6 +156,9 @@ and write `manifest.json`. An app that draws in loops sets `CONFIG_COMPILER_OPTI
 | Looks | `fh1_user_look` (a player's avatar: its choices and colours, to dress a game's character) | 0.9 |
 | Network play | `fh1_net_host`, `_find`, `_games`, `_join`, `_status`, `_me`, `_remote`, `_player`, `_look`, `_state_send`, `_state_recv`, `_close` | 0.9 |
 | Ported games | `fh1_screen_open8` / `fh1_screen_palette` (full screen in 256 colours), `FH1_FRAME_SHOW_REDRAW`, `fh1_sfx_play8` (8-bit samples), more of the C library, `heap_caps_malloc` / `_realloc` / `_free` / `_get_free_size` | 0.10 |
+| Button lights | `fh1_lights_set` (each of red, yellow, blue, green, L1 and R1 on or off: `FH1_LIGHT_*`), `fh1_lights_auto` (back to lit while held), `fh1_lights_available` | 0.11 |
+| Lights' timing | `fh1_lights_blink`, `_pattern` (heartbeat, alarm, chase), `_sequence`, `_cue` / `_cue_result` / `_cue_cancel` (a light for a window, the press timed by the firmware: hit, early, late, wrong, miss), `_shown` (to draw them where there are no lights) | 0.12 |
+| Shoulder keys | `FH1_KEY_L1`, `FH1_KEY_R1` (the FH1's own and a controller's L1 and R1), `FH1_HINT_L1R1` (their chip for hints and `fh1_px_key`) | 0.11 |
 
 The C library an app may use is listed at the top of `fh1_sdk.h`: memory, strings, formatted text, files
 (`fopen` ... `rename`), `qsort`, `rand`, time, and `sinf cosf sqrtf floorf atan2f fabsf asinf`. SDK 0.10 adds
@@ -183,7 +189,8 @@ wants more asks `fh1_user` (who plays as a player), shows `fh1_user_face` (their
 sends `fh1_notify` (a box with player 1's face for 4 s).
 
 **Controllers:** `fh1_pad` gives a player's full state (buttons by position, sticks, triggers, gyro and
-accelerometer); `fh1_pad_motion` streams motion while asked for (it costs link capacity over a bridge), and
+accelerometer). Player 1 without a controller plays on the device itself: on the FH1 board `fh1_pad` then gives its own
+controls (the face buttons, L1 and R1, the stick as the left one, the motion sensor). `fh1_pad_motion` streams motion while asked for (it costs link capacity over a bridge), and
 `fh1_pad_hold_keys` lets player 1's controller play instead of driving the menus; both are undone when the app
 unloads. `fh1_pad_style` says how player 1's controller shows its buttons (the FH1's coloured caps, an Xbox pad's
 letters in their colours, a Nintendo pad's letters, a PlayStation pad's shapes): ask again rather than keep it,
@@ -326,7 +333,7 @@ levels. The recipe format is in the tool's docstring. The packs' sources are in 
   commands), with the game's log lines printed as they come.
 - **Network play without a second FH1:** [`tools/nettest.c`](../tools/nettest.c) runs the FH1's own network play
   code on the PC: `nettest host APP` hosts a game (one seat), `nettest find APP [ADDR]` lists games,
-  `nettest join APP ADDR` joins one (pressing A every half second, printing the states and the players). Against
+  `nettest join APP ADDR` joins one (pressing red every half second, printing the states and the players). Against
   each other on one PC they check the protocol; against an FH1 they play the other side.
 - **Before sending keys** to a device someone may be using, take two screenshots a few seconds apart: if the
   screen changed for another reason than an animation, someone is playing.

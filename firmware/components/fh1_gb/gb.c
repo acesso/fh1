@@ -630,14 +630,15 @@ void fh1_gb_play(fh1_gb_t *e, fh1_gb_mode_t mode, fh1_gb_result_t *res)
     // Sound only while playing, and only with a ready audio device (it may have been switched on since).
     const bool sound = mode == FH1_GB_PLAY && fh1_audio_available() && snd_start(e);
     for (;;) {
-        bool menu = fh1_input_is_down(FH1_KEY_MENU);
+        // Menu (leave, asked first) or L1 / R1 (the options): the game stops here, its caller sees which.
+        bool menu = fh1_input_is_down(FH1_KEY_MENU) || fh1_input_is_down(FH1_KEY_L1) || fh1_input_is_down(FH1_KEY_R1);
         if (menu && !menu_was_down && mode == FH1_GB_PLAY) break;
         menu_was_down = menu;
         // The system wants the screen (an event's overlay: playing only) or is shutting down.
         if (fh1_app_quit_requested() || (mode == FH1_GB_PLAY && fh1_app_should_yield())) break;
         struct gb_s *gb = &e->gb;
-        gb->direct.joypad_bits.a = !fh1_input_is_down(FH1_KEY_A);
-        gb->direct.joypad_bits.b = !fh1_input_is_down(FH1_KEY_B);
+        gb->direct.joypad_bits.a = !fh1_input_is_down(FH1_KEY_RED);
+        gb->direct.joypad_bits.b = !fh1_input_is_down(FH1_KEY_YELLOW);
         gb->direct.joypad_bits.start = !fh1_input_is_down(FH1_KEY_START);
         gb->direct.joypad_bits.select = !fh1_input_is_down(FH1_KEY_SELECT);
         gb->direct.joypad_bits.up = !fh1_input_is_down(FH1_KEY_UP);

@@ -336,14 +336,15 @@ void fh1_nes_play(fh1_nes_t *n, fh1_nes_mode_t mode, fh1_nes_result_t *res)
     n->nes->apu_mix = mode == FH1_NES_PLAY && fh1_audio_available();
     input_connect(1, NES_JOYPAD);          // a second pad is always plugged in, as on the console
     for (;;) {
-        bool menu = fh1_input_is_down(FH1_KEY_MENU);
+        // Menu (leave, asked first) or L1 / R1 (the options): the game stops here, its caller sees which.
+        bool menu = fh1_input_is_down(FH1_KEY_MENU) || fh1_input_is_down(FH1_KEY_L1) || fh1_input_is_down(FH1_KEY_R1);
         if (menu && !menu_was_down && mode == FH1_NES_PLAY) break;
         menu_was_down = menu;
         // The system wants the screen (an event's overlay: playing only) or is shutting down.
         if (fh1_app_quit_requested() || (mode == FH1_NES_PLAY && fh1_app_should_yield())) break;
         int pad = 0;
-        if (fh1_input_is_down(FH1_KEY_A)) pad |= NES_PAD_A;
-        if (fh1_input_is_down(FH1_KEY_B)) pad |= NES_PAD_B;
+        if (fh1_input_is_down(FH1_KEY_RED)) pad |= NES_PAD_A;
+        if (fh1_input_is_down(FH1_KEY_YELLOW)) pad |= NES_PAD_B;
         if (fh1_input_is_down(FH1_KEY_START)) pad |= NES_PAD_START;
         if (fh1_input_is_down(FH1_KEY_SELECT)) pad |= NES_PAD_SELECT;
         if (fh1_input_is_down(FH1_KEY_UP)) pad |= NES_PAD_UP;
@@ -354,8 +355,8 @@ void fh1_nes_play(fh1_nes_t *n, fh1_nes_mode_t mode, fh1_nes_result_t *res)
         // Player 2: the second Bluetooth controller (A, B, Start, Select and the D-pad, as player 1's).
         const uint32_t k2 = fh1_input_player_keys(1);
         int pad2 = 0;
-        if (k2 & 1u << FH1_KEY_A) pad2 |= NES_PAD_A;
-        if (k2 & 1u << FH1_KEY_B) pad2 |= NES_PAD_B;
+        if (k2 & 1u << FH1_KEY_RED) pad2 |= NES_PAD_A;
+        if (k2 & 1u << FH1_KEY_YELLOW) pad2 |= NES_PAD_B;
         if (k2 & 1u << FH1_KEY_START) pad2 |= NES_PAD_START;
         if (k2 & 1u << FH1_KEY_SELECT) pad2 |= NES_PAD_SELECT;
         if (k2 & 1u << FH1_KEY_UP) pad2 |= NES_PAD_UP;

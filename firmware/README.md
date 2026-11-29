@@ -2,17 +2,28 @@
 
 The base system for the FH1: device manager, button-driven window interface, web dev console, and apps installed from packages without reflashing. The design is in [PLAN.md](PLAN.md). This page covers building and using it.
 
-It runs on the **Guition ESP32-4848S040** dev board; the FH1 hardware is not built yet.
+It runs on the **FH1 board** (`components/fh1_board/fh1.c`), the target. It also runs on the **Guition
+ESP32-4848S040**, the dev board it started on, which has similar hardware; that build is kept for development until
+the FH series matures, not supported for the long term.
 
 ## What it has
 
 - **Interface:** retro windows driven by buttons, five themes (Poke Gen1, Poke Gen2, Hex, Garden, Command) switched live in the Temas app, with animated frames and system sounds, menus side by side (APPS, USERS, SYSTEM), Portuguese and English.
 - **Devices:** a registry with probing, enable/disable saved, capabilities and events; Devices windows by kind.
-- **Storage:** internal LittleFS (`/int`); the SD card as a hot-plug device with mount, eject, format.
+- **Storage:** internal LittleFS (`/int`); the SD card as a hot-plug device with mount, eject, format. Apps and asset
+  packages install on the card when one is in.
 - **Apps:** GameBoy Color, NES and Master System emulators at full speed, a music player, and packaged apps (`.fpk`) loaded into PSRAM.
 - **Network:** Wi-Fi with an on-screen keyboard, network time, the web dev console at `http://fh1.local/` (the Guition: `http://fh0.local/`), firmware updates over Wi-Fi and from the SD card with rollback.
 - **Controllers:** Bluetooth controllers through an ESP32 bridge (`../bridge`), up to two players.
 - **Users:** identities with keys, avatars, PINs, backups, people nearby and friends.
+- **Sleep:** with no key from any source the backlight dims (after 1 minute on the cell, 3 on USB), then the screen
+  goes dark (3 minutes on the cell, 10 on USB): the button lights off, a full-screen app frozen; any key wakes it (and
+  does nothing else). On every board. On the cell the FH1 then rests: the CPU in light sleep, the panel asleep, the
+  amp and the stick's power off, woken by a button through the expanders' interrupt (GPIO6) or the BOOT button; after
+  15 minutes dark it switches off (deep sleep: a button starts it again). Not while Bluetooth bridges run. System >
+  Switch off (Desligar) does it at once, through the same shutdown as a restart (the app closes and saves, the
+  windows close), then off (`components/fh1_apps/power.c`, `fh1_board_rest`, `fh1_board_power_off`). A firmware
+  update not yet confirmed (10 s after its start) is confirmed before switching off, so starting again keeps it.
 
 ## Build and flash
 
@@ -25,15 +36,15 @@ idf.py -p /dev/ttyUSB0 -b 460800 flash      # the dev board's CH340 is unreliabl
 
 `flash` keeps the settings (NVS) and the installed apps (the `apps` partition). Do not use `app-flash` alone: it writes ota_0 while the device may boot ota_1.
 
-The board is chosen at build time (`components/fh1_board`, Kconfig "FH1 board"). `idf.py build` builds for the
-Guition dev board. For the FH1 itself (ST7789 320x240 over SPI, buttons and their lights on MCP23017 #1, the stick
-on the ADC, Menu on GPIO0; `components/fh1_board/fh1.c`), in its own build folder:
+The board is chosen at build time (`components/fh1_board`, Kconfig "FH1 board"). A plain `idf.py build` builds for
+the Guition dev board. For the FH1 itself (ST7789 320x240 over SPI, buttons and their lights on MCP23017 #1, the stick
+on the ADC, Menu on MCP #1 GPA3 (the S3 mini's BOOT button, GPIO0, works as Menu too); `components/fh1_board/fh1.c`), in its own build folder:
 
 ```sh
 idf.py -B build-fh1 -D SDKCONFIG=build-fh1/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.fh1" build
 ```
 
-The FH1 board does not yet set up the ES8311's registers or read the micro-SD card, the battery or the IMU.
+The FH1 board reads the micro-SD card over 4-bit SDMMC (high speed, 40 MHz, falling back to 20 MHz), its pins at drive strength 1 (the default 2 loses 4-bit writes on the hand-wired lanes), found by polling: its card-detect line on MCP #1 is not read yet.
 
 `tools/build-board.sh guition|fh1 OUT_DIR` does either build and writes one image to flash at 0x0,
 `fh1-firmware-<board>.bin`, plus its parts. Every board runs PSRAM and flash at 120 MHz (`sdkconfig.defaults`):
@@ -70,35 +81,47 @@ To update a board that is set up, keep its settings:
    !wifi <ssid> <password>
    ```
    Other serial commands: `!bl <percent>`, `!mode <native|fh1>` (screen mode, restarts: native is 320 × 320 filling the Guition's panel, fh1 the FH1's
-   320 × 240, both at 1.5 times), `!theme <gen1|gen2|hex|garden|scifi>` (at once), `!sounds <on|off>` (system sounds).
+   320 × 240, both at 1.5 times), `!theme <gen1|gen2|hex|garden|scifi>` (at once), `!sounds <on|off>` (system sounds), `!tone [seconds [fade ms]]` (a 440 Hz square wave on the sound output, 2 s or up to 60; with a fade, a sine faded in and
+   out), `!soundtest` (Devices > Sound > Test sound), `!key <UP|DOWN|LEFT|RIGHT|RED|YELLOW|BLUE|GREEN|START|SELECT|MENU>` (one press),
+   `!dev <id> <on|off>` (switches a device, kept, as in Devices).
+   On the FH1 board the serial console is the S3's own USB-C port, with two more: `!i2c` (lists every I2C address that
+   answers, and sets MCP23017 #2 up if it answers only then), `!power` (the charger's CHRG and STDBY, read through
+   MCP23017 #2, and the battery's voltage and charge on GPIO4), `!l1r1` (whether L1 and R1 are pressed, read on MCP23017 #2), `!stick` (the stick's last reading as the device's x and y, 0-4095), `!lblink <lights> <times> <on> <off>`, `!lpattern <lights> <0-3>`, `!lcue <light> <delay> <window>` (the lights' timing, SDK 0.12; lights as `red,l1` or `all`; a cue's result goes to the log), `!readbench <file> [KB]` (reads a file through and gives the speed, to compare internal storage with the SD card), `!mcp` (both MCP23017s' ports, and the SD card-detect line on #1's GPB5),
+   `!sdtest <KB> [kHz [width [timeout ms [drive 0-3]]]]` (writes a file of that size to the SD card, reads it back and compares, with the speeds; a clock remounts the card with those settings first, until the next remount; -1 back to the board's own),
+   `!imu` (the QMI8658's acceleration, rotation and temperature), `!rtc [set]` (the PCF8563's time beside the system's, in UTC; set: written from the system time, which the network time also does by itself),
+   `!lights [auto | off | red yellow blue green l1 r1 ...]` (exactly those button lights on, or back to each lit while its button is held), `!ledhi [none | red yellow blue green ...]` (which face-button LEDs are lit by a high pin, their resistor to GND, the others by a low one, until the next boot; the default: all four), `!codec` (sets the ES8311 up again), `!codecclk bck|mck` (the codec's clock: made from BCK, the default, the MCK line then held
+   low; or MCLK on GPIO18; kept; restarts), `!clocks` (the I2S pins' frequencies and levels, read on the pins), `!pin <n>`
+   (what holds a pad: pull-up, pull-down, driven high), `!i2sdrive <0-4>` (the I2S pins' drive strength, 1 the weakest, the default: slower edges over the cable; kept; restarts), `!codecregs` (its registers 00–45) and `!lcdmhz <10-80>` (the display's SPI clock, kept; restarts).
    Without credentials the device opens an access point, `FH1-setup` (password `fh1-setup`), at 192.168.4.1.
 2. Open `http://fh1.local/` (the Guition: `http://fh0.local/`). It asks for the 6-digit code, which is printed in the boot log and shown in the System window.
 
-## Controls on the dev board
+## Controls
 
-The board has no buttons. Use either of these:
+The FH1's own buttons and stick, a Bluetooth controller through the bridge, or (on the Guition, which has no
+buttons, or remotely):
 
 - **The console's Controller panel:**
-  - **Keyboard:** arrows or WASD; J = A, K = B, U = X, I = Y; Enter = Start; Space = Select; M = Menu.
-  - **Gamepad:** a pad connected to the PC works through the browser's standard mapping, with SNES positions. On a DualSense: Cross = B, Circle = A, Square = Y, Triangle = X, Create = Select, Options = Start, PS = Menu.
+  - **Keyboard:** arrows or WASD; J = red, K = yellow, U = blue, I = green; Enter = Start; Space = Select; M = Menu; Q = L1, E = R1.
+  - **Gamepad:** a pad connected to the PC works through the browser's standard mapping, with SNES positions. On a DualSense: Cross = yellow, Circle = red, Square = green, Triangle = blue, L1, R1, Create = Select, Options = Start, PS = Menu.
 - **`tools/keys.py`:** the same keys over the serial console.
 
 | Button | Does |
 |---|---|
 | D-pad | Move focus in the focused window |
-| A | Activate |
-| B | Close the window |
+| Red | Activate |
+| Yellow | Close the window |
 | Select | Cycle through the windows |
-| Menu | Open the launcher |
-| Left / Right (the D-pad chip) | In the launcher: switch menus (Apps, Users, System); on a slider: move it; in a window with views: the next or previous view; in a game list: pages. On a DualSense: the D-pad (or the left stick) |
-| X | In a game list: speed test; in About: restart |
+| Menu | Back to the system: the launcher. In an app or a game it asks first, then closes it (apps never see Menu as a key) |
+| L1 / R1 (the L1 R1 chip) | In the launcher: switch menus (Apps, Users, System); in a window with views: the previous or next view; in a paged list (games, music): pages. Left / Right do the same |
+| Left / Right | On a slider: move it. On a DualSense: the D-pad (or the left stick) |
+| Blue | In a game list: speed test; in About: restart |
 
 The screen has two bars. The top one shows the top-level menus as tabs; the bottom one shows live status: Wi-Fi signal and SD card icons, a battery icon on devices with a battery, and the clock (network time, UTC-3 by default; the dev board has no RTC). Clock and battery sit on the left, SD and Wi-Fi on the right. The launcher has one menu per page, each a tab with its icon: **Apps** first (each app with its icon), **Users**, then
-**System**: Installer (packages, and firmware from the SD card), Storage, Devices, Inputs and outputs, Bridges and
+**System**: Installer (the installed apps, the packages in `/sd/packages` and `/int/packages` as new, update or installed; installs ask where, the SD card first; uninstalling can keep the saved data; firmware from the SD card), Storage, Devices, Inputs and outputs, Bridges and
 About.
 
 **Devices** lists the device kinds (Video, Sound, Network, Clock, Controls) with how many are on, e.g. "Som (1/1)". A kind
-opens one window with a view per device, side by side (Left/Right; the line on top names the view, e.g.
+opens one window with a view per device, side by side (L1/R1; the line on top names the view, e.g.
 "Tela 1/3"). Each view shows its device's state, driver, details and power draw, switches it on or off,
 probes it again, and holds its own settings:
 
@@ -111,23 +134,23 @@ probes it again, and holds its own settings:
 | Controls | Buttons (the dev console's controller and the serial keys) |
 
 **About** is read only: board, CPU, memory, RAM and PSRAM meters, version, ESP-IDF and LVGL, uptime, Wi-Fi
-and the console address and code. X restarts.
+and the console address and code. Blue restarts.
 
 ## GameBoy Color
 
-APPS > GameBoy Color lists the games in `/int/roms` and `/sd/roms` by the title in their cartridge header, with a small icon for where each is stored; A plays, X runs a 20-second speed test.
+APPS > GameBoy Color lists the games in `/int/roms` and `/sd/roms` by the title in their cartridge header, with a small icon for where each is stored; red plays, blue runs a 20-second speed test.
 **MENU in a game** pauses it and opens its options over the picture: resume, picture size (fit / 1x),
 palette for original Game Boy games (green, grey, sepia, ocean), drawing (auto / every frame / half),
-speed (normal / turbo), FPS (emulated / shown, above the picture), save and load state, reset, quit. B or MENU
+speed (normal / turbo), FPS (emulated / shown, above the picture), save and load state, reset, quit. Yellow, L1 or R1
 resumes. Options are saved; battery saves and save states go to `/int/data/gb/`. Upload `.gb`/`.gbc` (and `.nes`) files from
 the console (several at once: pick them together or drop them on its Apps section). The test ROM was Tobu Tobu Girl Deluxe (Tangram Games; MIT code, CC BY 4.0 assets), from Homebrew Hub.
 
 ## Games: GameBoy Color, NES, Master System
 
 Three apps share one game library (`components/fh1_apps/apps_games.c`): each lists its games from
-`/int/roms` and `/sd/roms` in pages (Left/Right turns pages; only the visible rows exist, so thousands of
-games are fine), A plays, X runs a 20-second speed test, MENU in a game opens its options over the frozen
-picture (drawing, speed, FPS, sprite limit, palette where the console has one; save and load state, reset,
+`/int/roms` and `/sd/roms` in pages (L1/R1 turn pages; only the visible rows exist, so thousands of
+games are fine), red plays, blue runs a 20-second speed test, L1 or R1 in a game opens its options over the frozen
+picture (Menu asks, then closes the game) (drawing, speed, FPS, sprite limit, palette where the console has one; save and load state, reset,
 quit). Battery saves and states go to `/int/data/<console>/`.
 
 | App | Files | Emulator | Licence |
@@ -162,12 +185,15 @@ window has its Devices (pair a controller there), Storage and About.
 
 Holding Menu (PS, Home) for 3 s on any connected controller that is not player 1's makes it player 1 at once
 (for a controller whose battery ran out): it rumbles, a notification says so, and a window asks whose
-controller it is (B leaves that as it was).
+controller it is (yellow leaves that as it was).
 
 System > Inputs and outputs chooses who plays with what (automatic, the FH1's own keys, or a given
-controller) and where the sound goes. Player 1's controller also works the whole interface: circle is A,
-cross B, triangle X, square Y, Options Start, Create Select, PS Menu; the left stick moves like the D-pad.
+controller) and where the sound goes. Player 1's controller also works the whole interface: circle is red,
+cross yellow, triangle blue, square green, Options Start, Create Select, PS Menu; the left stick moves like the D-pad.
 Player 2 plays in NES and Master System games.
+On the FH1 board its own controls are listed there too, as the controller **FH1** (built in): its Test entry
+shows the face buttons, L1 and R1 and the motion sensor (tilt, rotation, heading; the gyro's offset is taken
+off while the device lies still). Its keys already drive the interface, so they are never sent twice.
 
 ## Users
 
@@ -216,20 +242,28 @@ expression to preview; Save signs the profile again, with the PIN), then Play as
 ## Music
 
 The Music app (APPS menu) plays MP3, FLAC, Ogg Vorbis, WAV and tracker modules (`.mod`) from `/sd/music`
-and `/int/music`, folders included; upload them on the dev console like games. In the list: A plays,
-X opens the deck, Y stops, B closes (the music plays on until stopped or a game starts).
+and `/int/music`, folders included; upload them on the dev console like games, delete one with
+`{"t":"app","op":"delete_music","path":"/int/music/<file>"}`. In the list: red plays,
+blue opens the deck, green stops, yellow closes (the music plays on until stopped or a game starts).
+A packaged game's sound effects play over the music: they are mixed into it as it is written (one writer, one
+clock for the output; `fh1_audio_set_aux` in `components/fh1_core/audio.c`).
 
 The deck is a full-screen retro hi-fi panel: time, track, levels, and a visualiser of what is heard.
 
 | Key | Deck |
 |---|---|
-| A | Play / pause |
+| Red | Play / pause |
 | Left / Right | Previous / next track; held: seek back / forward |
 | Up / Down | Volume |
-| X | Visualiser: spectrum, waterfall (spectrogram), scope, vector |
-| Y | Colours: amber, phosphor, synthwave, LCD |
+| Blue | Visualiser: spectrum, waterfall (spectrogram), scope, vector |
+| Green | Colours: amber, phosphor, synthwave, LCD |
 | Select | Repeat all, repeat one, shuffle |
-| B or Menu | Back to the list |
+| Start | The input: the music, or the microphone (a device with one: the FH1 board) |
+| Yellow or Menu | Back to the list |
+
+On the microphone the visualisers show what it hears (it is never played back live: the speaker beside it would
+howl), and red records it: `music/Recordings/mic-NNN.wav` (16-bit mono) on the card when there is one, else internal
+storage. The recording joins the list when the deck closes.
 
 ## Memory while a game runs
 
@@ -248,7 +282,7 @@ what each component keeps in internal RAM.
 Windows are text boxes with a double border, ball corners, and the title in a small pill the border runs
 into. They open by growing from the top-left corner and close by shrinking back into it.
 Each window lists its actions in a footer: a grid of two columns, a chip per button and one word of at
-most 9 characters. A, B, X and Y are known by colour
+most 9 characters. The face buttons have no letters: they are known by colour
 (red, yellow, blue, green, as on the FH1's caps); Start, Select and Menu are pills with an icon.
 Values keep to one line (a name, then its value) and slide sideways, slowly, when they do not fit; so does
 the focused item's text. A file or firmware arriving shows a progress overlay in the middle of the screen, with the icon of what
@@ -322,6 +356,14 @@ only now and then (settings, installs, game saves on exit, updates).
 ## Screenshots
 
 `http://fh1.local/shot.bmp?code=<code>` returns one still frame of the panel (480 × 480 BMP). It is on demand only; the console never streams the screen.
+
+## Commands and the mic over Wi-Fi
+
+- `http://fh1.local/cmd?code=<code>&c=<command>[&wait=<ms>]` runs a serial `!command` (without the `!`, URL-encoded) on
+  a unit that is not on USB, and returns the log it wrote within `wait` ms (300 by default, up to 8000).
+- `http://fh1.local/rec.wav?code=<code>&ms=<ms>[&cmd=<command>&at=<ms>]` returns up to 3 s of the codec's input (the
+  FH1's mic) as a stereo 16-bit WAV at the sound output's rate (the sound output must be on); `cmd` runs a `!command`
+  `at` ms into the recording, to catch a sound from its start (`cmd=soundtest`, `cmd=key%20A`).
 
 ## Writing an app
 

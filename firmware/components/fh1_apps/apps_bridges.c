@@ -248,7 +248,7 @@ static void open_devices_of(const uint8_t bridge[6], const char *alias)
     memcpy(s_dv.bridge, bridge, 6);
     s_dv.shown = -1;
     s_dv.bshown = -1;
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Open") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Open") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, dv_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);
@@ -401,7 +401,7 @@ static void open_speaker(const uint8_t bridge[6], const char *alias, const fh1b_
     memcpy(s_spk.bridge, bridge, 6);
     s_spk.dev = d->id;
     s_spk.nctrl = -1;
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, spk_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);
@@ -536,7 +536,7 @@ static void open_info(const uint8_t bridge[6], const char *alias, bool about)
     s_info.win = w;
     s_info.about = about;
     memcpy(s_info.bridge, bridge, 6);
-    const fh1_hint_t h[] = { { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 1);
     fh1_win_on_close(w, info_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);
@@ -722,7 +722,7 @@ static void open_connectivity(const uint8_t bridge[6], const char *alias)
     memset(&s_cn, 0, sizeof(s_cn));
     s_cn.win = w;
     memcpy(s_cn.bridge, bridge, 6);
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_HINT_LEFTRIGHT, T("Switch") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_HINT_L1R1, T("Switch") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 3);
     fh1_win_on_close(w, cn_closed, NULL);
     lv_obj_t *bt = fh1_win_add_view(w, FH1_SYM_BT "Bluetooth");
@@ -821,7 +821,7 @@ static void open_bridge(int i)
     s_br.win = w;
     memcpy(s_br.bridge, v.addr, 6);
     snprintf(s_br.alias, sizeof(s_br.alias), "%s", v.alias);
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Open") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Open") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, br_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);
@@ -913,7 +913,7 @@ void bridges_open(void)
     memset(&s_list, 0, sizeof(s_list));
     s_list.win = w;
     s_list.shown = -1;
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Open") }, { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Open") }, { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, list_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);

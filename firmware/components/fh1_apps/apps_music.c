@@ -1,6 +1,6 @@
 // The Music app: the library (every track in <storage>/music and its folders, as a paged list) and the
 // playlist logic; the full-screen deck is music_deck.c, the decoding fh1_player. Music plays on when the
-// windows close, until Y (stop) or a game starts. A plays a track and opens the deck; X opens the deck.
+// windows close, until green (stop) or a game starts. Red plays a track and opens the deck; blue opens the deck.
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
@@ -183,11 +183,11 @@ static void pick(int i, void *u)
 
 static bool list_key(fh1_win_t *w, int key, void *u)
 {
-    if (key == FH1_KEY_X) {
+    if (key == FH1_KEY_BLUE) {
         music_deck_open();
         return true;
     }
-    if (key == FH1_KEY_Y) {
+    if (key == FH1_KEY_GREEN) {
         fh1_player_stop();
         s_cur = -1;
         fh1_ui_list_refresh(w, s_count);
@@ -214,8 +214,8 @@ void music_open(void)
     rescan();
     s_win = fh1_win_create(T("Music"), 230, 180);
     if (!s_win) return;
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Listen") }, { FH1_KEY_X, T("Deck") }, { FH1_KEY_Y, T("Stop") },
-                             { FH1_HINT_LEFTRIGHT, T("Page") }, { FH1_KEY_B, T("Close") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Listen") }, { FH1_KEY_BLUE, T("Deck") }, { FH1_KEY_GREEN, T("Stop") },
+                             { FH1_HINT_L1R1, T("Page") }, { FH1_KEY_YELLOW, T("Close") } };
     fh1_win_set_hints(s_win, h, 5);
     fh1_win_on_key(s_win, list_key, NULL);
     fh1_win_on_close(s_win, list_closed, NULL);
@@ -229,6 +229,7 @@ void music_open(void)
 // The deck closed: the list shows the track playing.
 void music_deck_closed(void)
 {
+    if (music_deck_take_recorded()) rescan();           // the new recording joins the library
     if (!s_win) return;
     fh1_ui_list_refresh(s_win, s_count);
     if (s_cur >= 0) fh1_ui_list_go(s_win, s_cur);

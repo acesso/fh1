@@ -331,7 +331,30 @@ static bool read_manifest(const char *dir, fh1_manifest_t *m)
     return ok;
 }
 
-esp_err_t pkg_install(const char *path, fh1_manifest_t *m, char *err, size_t n)
+// Where a package installs: apps in /sd/apps or /int/apps, asset packages in /sd/assets or /int/assets.
+static const char *home_base(bool assets, bool sd)
+{
+    return assets ? (sd ? FH1_SD_PATH "/assets" : FH1_INT_PATH "/assets") : (sd ? FH1_SD_APPS_DIR : FH1_APPS_DIR);
+}
+
+// Installed on one medium: its copy on the other (an install from before, with or without a card) goes.
+static void drop_other_copy(const fh1_manifest_t *m, bool sd)
+{
+    char p[96];
+    struct stat st;
+    snprintf(p, sizeof(p), "%s/%s", home_base(m->assets, !sd), m->id);
+    if (stat(p, &st) != 0) return;
+    fh1_rmtree(p);
+    if (sd) fh1_int_info_changed();
+    ESP_LOGI(TAG, "%s: the copy in %s removed", m->id, home_base(m->assets, !sd));
+}
+
+void pkg_app_dir(const fh1_manifest_t *m, char *out, size_t n)
+{
+    snprintf(out, n, "%s/%s", m->home_sd ? FH1_SD_APPS_DIR : FH1_APPS_DIR, m->id);
+}
+
+esp_err_t pkg_install(const char *path, fh1_manifest_t *m, bool want_sd, char *err, size_t n)
 {
     psa_crypto_init();
     if (pkg_peek(path, m, err, n) != ESP_OK) return ESP_FAIL;
@@ -348,9 +371,11 @@ esp_err_t pkg_install(const char *path, fh1_manifest_t *m, char *err, size_t n)
     fh1_fs_info_t fi;
     fh1_sd_info_t sd;
     fh1_sd_info(&sd);
-    // An asset package goes where it asks (the SD card, when there is one) and is shared by every app.
-    const bool to_sd = m->assets && m->on_sd && sd.mounted;
-    const char *base = !m->assets ? FH1_APPS_DIR : to_sd ? FH1_SD_PATH "/assets" : FH1_INT_PATH "/assets";
+    // With an SD card in, apps and asset packages (shared by every app) go on it unless asked otherwise: it holds far
+    // more and reads about half again as fast (10 MB/s against 6.7 on the FH1); internal storage keeps settings, saves
+    // and cardless units.
+    const bool to_sd = want_sd && sd.mounted;
+    const char *base = home_base(m->assets, to_sd);
     if (to_sd) {
         if (stat(path, &st) == 0 && (uint64_t)st.st_size * 11 / 10 > sd.free) {
             snprintf(err, n, "not enough space on the SD card");
@@ -392,6 +417,7 @@ esp_err_t pkg_install(const char *path, fh1_manifest_t *m, char *err, size_t n)
     }
     if (ret != ESP_OK) fh1_rmtree(tmp);
     else {
+        drop_other_copy(m, to_sd);
         if (was) {
             manifest_renew(dest, m->id);
             ESP_LOGI(TAG, "installed %s %s (a package of its old id, %s)", m->id, m->version, was);
@@ -438,8 +464,8 @@ esp_err_t pkg_install_stream(FILE *in, size_t len, fh1_manifest_t *m, char *err,
     }
     fh1_sd_info_t sd;
     fh1_sd_info(&sd);
-    const bool to_sd = m->assets && m->on_sd && sd.mounted;
-    const char *base = !m->assets ? FH1_APPS_DIR : to_sd ? FH1_SD_PATH "/assets" : FH1_INT_PATH "/assets";
+    const bool to_sd = sd.mounted;                                // as pkg_install
+    const char *base = home_base(m->assets, to_sd);
     char tmp[96], dest[96];
     snprintf(tmp, sizeof(tmp), "%s/.tmp-%s", base, m->id);
     snprintf(dest, sizeof(dest), "%s/%s", base, m->id);
@@ -519,25 +545,28 @@ esp_err_t pkg_install_stream(FILE *in, size_t len, fh1_manifest_t *m, char *err,
     }
     if (ret != ESP_OK) fh1_rmtree(tmp);
     else {
+        drop_other_copy(m, to_sd);
         if (old_id[0]) manifest_renew(dest, m->id);
         ESP_LOGI(TAG, "installed %s %s (streamed, %u bytes)", m->id, m->version, (unsigned)len);
     }
     return ret;
 }
 
-esp_err_t pkg_uninstall(const char *id)
+esp_err_t pkg_uninstall(const char *id, bool keep_data)
 {
     char p[96];
     struct stat st;
     snprintf(p, sizeof(p), FH1_APPS_DIR "/%s", id);
-    esp_err_t ret = fh1_rmtree(p);
+    esp_err_t ret = stat(p, &st) == 0 ? fh1_rmtree(p) : ESP_OK;
+    snprintf(p, sizeof(p), FH1_SD_APPS_DIR "/%s", id);
+    if (stat(p, &st) == 0) ret = fh1_rmtree(p);
     // An asset package: wherever it is.
     snprintf(p, sizeof(p), FH1_SD_PATH "/assets/%s", id);
     if (stat(p, &st) == 0) ret = fh1_rmtree(p);
     snprintf(p, sizeof(p), FH1_INT_PATH "/assets/%s", id);
     if (stat(p, &st) == 0) ret = fh1_rmtree(p);
-    fh1_users_remove_app_data(id);          // every user's data of it
-    ESP_LOGI(TAG, "uninstalled %s", id);
+    if (!keep_data) fh1_users_remove_app_data(id);   // every user's data of it
+    ESP_LOGI(TAG, "uninstalled %s%s", id, keep_data ? " (saved data kept)" : "");
     return ret;
 }
 

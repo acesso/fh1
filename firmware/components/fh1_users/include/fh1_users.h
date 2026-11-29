@@ -103,6 +103,11 @@ int fh1_users_backups(char names[][40], int max);     // file names in the backu
 // Restores a backup as a local user (a newer record of an existing user updates it). ESP_ERR_INVALID_CRC: wrong
 // passphrase; ESP_ERR_INVALID_STATE: already here, not newer.
 esp_err_t fh1_users_import(const char *file, const char *pass, char id_out[FH1_USER_ID_LEN + 1]);
+// A user about to be removed, all of them kept in internal storage first (/int/removed-users/<name>-<tag>.fh1r:
+// their record, their key as kept here, their folder), and brought back from it (the file then goes).
+esp_err_t fh1_users_keep_removed(const char *id, char *path_out, size_t n);
+int fh1_users_removed(char names[][40], int max);
+esp_err_t fh1_users_restore_removed(const char *file, char id_out[FH1_USER_ID_LEN + 1]);
 
 // ── Contacts (U4): other units' users seen on the network, verified, the newest rev kept ──
 #define FH1_CONTACTS_MAX 32

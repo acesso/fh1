@@ -1,4 +1,4 @@
-// Gamepads from every source (today: controllers on the Bluetooth bridges) and which one each player uses.
+// Gamepads from every source (controllers on the Bluetooth bridges, the FH1's own controls) and which one each player uses.
 // Sources add a gamepad when it connects and report the keys it holds; apps ask for a player's keys. The
 // assignment is the user's (System > Inputs and outputs), saved:
 //   ""     automatic: player 1 takes the first gamepad that no one else has chosen, player 2 the next
@@ -42,6 +42,7 @@ typedef struct {
     uint8_t caps;               // FH1_PAD_CAP_*
     uint16_t vid, pid;          // USB-style ids, 0 unknown
     bool manual;                // never taken by an automatic player (a board's keys): chosen by name only
+    bool local;                 // the device's own controls (manual too): its keys already drive the interface, never posted again
 } fh1_gamepad_info_t;
 
 // Its buttons by position (A is the bottom face button: cross on a PlayStation pad, B on a Nintendo one).
@@ -97,6 +98,9 @@ int fh1_gamepad_player_of_id(const char *id);                        // the play
 // it is away; false when the player is automatic or the FH1's own keys.
 bool fh1_gamepad_chosen(int player, fh1_gamepad_info_t *out);
 
+// The device's own controls as a gamepad (its motion sensor, L1, R1...), when the board has them.
+bool fh1_gamepad_local(fh1_gamepad_info_t *out);
+
 // For apps: a gamepad's full state (by id: fh1_gamepad_of_player gives a player's), and its outputs (false
 // when it is not connected or has not that). Motion is streamed fully while anyone wants it (counted).
 bool fh1_gamepad_state(const char *id, fh1_pad_state_t *out);
@@ -114,10 +118,11 @@ void fh1_gamepad_on_claim(void (*fn)(const char *id));
 
 // How a player's buttons are shown (hint chips, a game's key icons): by the controller it plays with. The FH1's
 // own keys and plain controllers: the FH1's coloured caps; an Xbox controller: its letters in their colours; a
-// Nintendo one (Pro, Joy-Con): its letters; a PlayStation one: its shapes. FH1 keys are by position (A the
+// Nintendo one (Pro, Joy-Con): its letters; a PlayStation one: its shapes. FH1 keys are by position (red the
 // right face button), so each style names the button that sends them.
 enum { FH1_KEYS_FH1, FH1_KEYS_XBOX, FH1_KEYS_NINTENDO, FH1_KEYS_PLAYSTATION, FH1_KEYS_STYLES };
 int fh1_gamepad_style(int player);
+int fh1_gamepad_style_of(const fh1_gamepad_info_t *g);   // the same for a given controller
 
 #ifdef __cplusplus
 }

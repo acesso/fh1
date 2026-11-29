@@ -115,8 +115,8 @@ Events, mapped by name in the game's recipe:
 - **Format:** mono, 22.05 kHz, 16-bit PCM (half the first pack's 44.1 kHz: room for bigger games on a unit with no
   card, the user's choice), trimmed and levelled as above: `assets/pools/rpg-sfx/` (`sfx.json`, built by
   `tools/fh1sfx.py`), version 2: 48 sounds, 53 s, 2.3 MB. The mixer resamples to 44.1 kHz.
-- **Where:** asset packages with `"where": "sd"` are installed to `/sd/assets/<id>/` (internal storage when there
-  is no card). Packages may be up to 64 MB over the dev console's upload.
+- **Where:** asset packages, like apps, install to `/sd/assets/<id>/` when an SD card is in, else to
+  `/int/assets/<id>/` (the manifest's `"where"` no longer decides). Packages may be up to 64 MB over the dev console's upload.
 - **Loading per state:** the menus' sounds when the game starts (about 0.3 MB); a battle's sounds before it,
   behind a loading screen with a bar (`SCR_LOAD`: a battle name, "Carregando...", 48 KB read per frame); they are
   freed after the battle. The game plays silent without the asset package.

@@ -14,7 +14,7 @@
 #include <stddef.h>
 
 #define FH1_SDK_MAJOR 0
-#define FH1_SDK_MINOR 10              // 2: gamepads with motion, a canvas to draw on. 3: triangles, text width.
+#define FH1_SDK_MINOR 12              // 2: gamepads with motion, a canvas to draw on. 3: triangles, text width.
                                       // 4: users (who plays, their face), notifications, settings, saved states
                                       // 5: full screen, the app's own folder
                                       // 6: development commands from the console
@@ -22,6 +22,8 @@
                                       // 8: the controller's button pictures; data follows player 1
                                       // 9: the players' looks, network play
                                       // 10: more of the C library for ported games (string, ctype, stdio, 64-bit division)
+                                      // 11: the button lights, each on or off
+                                      // 12: the lights' timing: blinks, patterns, sequences, cues timed against presses
 
 #ifdef __cplusplus
 extern "C" {
@@ -59,8 +61,8 @@ void fh1_ui_confirm(const char *title, const char *text, void (*cb)(bool yes, vo
 
 #ifndef FH1_FIRMWARE      // the firmware has these in its own headers
 // ── Keys (as passed to a window's key callback) ──
-enum { FH1_KEY_UP, FH1_KEY_DOWN, FH1_KEY_LEFT, FH1_KEY_RIGHT, FH1_KEY_A, FH1_KEY_B, FH1_KEY_X, FH1_KEY_Y,
-       FH1_KEY_START, FH1_KEY_SELECT, FH1_KEY_MENU };
+enum { FH1_KEY_UP, FH1_KEY_DOWN, FH1_KEY_LEFT, FH1_KEY_RIGHT, FH1_KEY_RED, FH1_KEY_YELLOW, FH1_KEY_BLUE, FH1_KEY_GREEN,
+       FH1_KEY_START, FH1_KEY_SELECT, FH1_KEY_MENU, FH1_KEY_L1, FH1_KEY_R1 };   // L1, R1: the shoulders (SDK 0.11)
 bool fh1_input_is_down(int key);
 
 // ── Capabilities ──
@@ -110,6 +112,38 @@ bool fh1_pad(int player, fh1_pad_t *out);                          // false: no 
 bool fh1_pad_info(int player, char *name, size_t n, uint32_t *rgb, bool *motion);   // its name, colour (0xRRGGBB), motion
 void fh1_pad_motion(bool on);
 void fh1_pad_hold_keys(bool hold);
+
+// ── Button lights (SDK 0.11) ──
+// The FH1's lit buttons, each on or off (no dimming). By default each is on while its button is held; an app that
+// sets them owns them until it calls fh1_lights_auto() or is unloaded. Lights the FH1 lacks are ignored.
+#ifndef FH1_FIRMWARE
+enum { FH1_LIGHT_RED = 1 << 0, FH1_LIGHT_YELLOW = 1 << 1, FH1_LIGHT_BLUE = 1 << 2, FH1_LIGHT_GREEN = 1 << 3, FH1_LIGHT_L1 = 1 << 4,
+       FH1_LIGHT_R1 = 1 << 5 };
+#endif
+uint32_t fh1_lights_available(void);      // the FH1_LIGHT_* it has (0: none, as on the Guition)
+void fh1_lights_set(uint32_t on);         // exactly these on, the others off
+void fh1_lights_auto(void);               // back to each on while its button is held
+
+// ── The lights' timing (SDK 0.12) ──
+// Run by the firmware every 10 ms, so they keep time whatever the app's frame rate. Layers, top first: a cue, a
+// sequence, a blink, a pattern, then what the app set (or each lit while held); each ends by itself and hands back to
+// the one below. On a board without lights everything still runs and is timed: fh1_lights_shown() tells what would
+// be lit, for the app to draw. Every layer is cleared when the app is unloaded.
+enum { FH1_LIGHTS_NO_PATTERN, FH1_LIGHTS_HEARTBEAT, FH1_LIGHTS_ALARM, FH1_LIGHTS_CHASE };
+typedef struct { uint8_t lights; uint16_t ms; } fh1_lights_step_t;   // FH1_LIGHT_* lit for ms
+void fh1_lights_blink(uint32_t lights, int times, int on_ms, int off_ms);   // then back to what was below
+// Repeats until another pattern or FH1_LIGHTS_NO_PATTERN: HEARTBEAT (two beats a second), ALARM (250 ms on, 250 off),
+// CHASE (one of the lights at a time, 150 ms each, in turn).
+void fh1_lights_pattern(uint32_t lights, int pattern);
+void fh1_lights_sequence(const fh1_lights_step_t *steps, int n);           // played once (up to 16 steps)
+// A cue: after delay_ms one light comes on for window_ms and the firmware times the presses against it. Its own
+// button before the light: EARLY; while lit: HIT (another face button or shoulder: WRONG); a little after (up to half
+// the window, 150 ms at most): LATE; nothing: MISS. One cue at a time: a new one replaces it.
+enum { FH1_CUE_NONE, FH1_CUE_WAITING, FH1_CUE_OPEN, FH1_CUE_HIT = 4, FH1_CUE_EARLY, FH1_CUE_LATE, FH1_CUE_WRONG, FH1_CUE_MISS };
+void fh1_lights_cue(uint32_t light, uint32_t delay_ms, uint32_t window_ms);
+int fh1_lights_cue_result(int *offset_ms);   // FH1_CUE_*; *offset_ms: the press from the light coming on (- early)
+void fh1_lights_cue_cancel(void);
+uint32_t fh1_lights_shown(void);             // what the timing layers light now (0: none of them running)
 
 // ── Canvas (SDK 0.2) ──
 // A picture to draw on, in the same units as windows (scaled to the screen): fill, rectangles, lines, filled
@@ -203,14 +237,15 @@ bool fh1_sfx_playing(int voice);
 // How player 1's controller shows its buttons: the FH1's coloured caps (its own keys, plain controllers), an Xbox
 // controller's letters in their colours, a Nintendo one's letters, a PlayStation one's shapes. It changes when
 // another controller takes player 1 over: ask again (it is cheap) rather than keeping it. FH1 keys are by
-// position (FH1_KEY_A is the right face button), and each style names the button that sends them.
+// position (FH1_KEY_RED is the right face button), and each style names the button that sends them.
 enum { FH1_PAD_STYLE_FH1, FH1_PAD_STYLE_XBOX, FH1_PAD_STYLE_NINTENDO, FH1_PAD_STYLE_PLAYSTATION };
 int fh1_pad_style(void);
 // A key's icon in that style into a full-screen buffer (as the windows' footers draw it), 11 pixels high: the face
-// buttons round, Start, Select and Menu pills, and the D-pad's pairs. Returns the x after it.
+// buttons round, Start, Select and Menu pills, the D-pad's pairs and L1/R1. Returns the x after it.
 #ifndef FH1_HINT_LEFTRIGHT
 #define FH1_HINT_LEFTRIGHT 100        // the D-pad's left and right
 #define FH1_HINT_UPDOWN 101           // its up and down
+#define FH1_HINT_L1R1 102             // the shoulder buttons, L1 and R1 (SDK 0.11)
 #endif
 int fh1_px_key(uint16_t *px, int w, int h, int x, int y, int key);
 

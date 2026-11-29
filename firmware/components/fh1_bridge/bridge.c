@@ -296,13 +296,15 @@ static uint32_t keys_of(const fh1b_pad_t *p, uint8_t *stick)
     if ((p->dpad & FH1B_DPAD_LEFT) || sl) k |= 1u << FH1_KEY_LEFT;
     if ((p->dpad & FH1B_DPAD_RIGHT) || sr) k |= 1u << FH1_KEY_RIGHT;
     // Positional, as RetroArch maps a PlayStation pad: circle A, cross B, triangle X, square Y.
-    if (p->buttons & FH1B_BTN_B) k |= 1u << FH1_KEY_A;
-    if (p->buttons & FH1B_BTN_A) k |= 1u << FH1_KEY_B;
-    if (p->buttons & FH1B_BTN_Y) k |= 1u << FH1_KEY_X;
-    if (p->buttons & FH1B_BTN_X) k |= 1u << FH1_KEY_Y;
+    if (p->buttons & FH1B_BTN_B) k |= 1u << FH1_KEY_RED;
+    if (p->buttons & FH1B_BTN_A) k |= 1u << FH1_KEY_YELLOW;
+    if (p->buttons & FH1B_BTN_Y) k |= 1u << FH1_KEY_BLUE;
+    if (p->buttons & FH1B_BTN_X) k |= 1u << FH1_KEY_GREEN;
     if (p->misc & FH1B_MISC_START) k |= 1u << FH1_KEY_START;
     if (p->misc & FH1B_MISC_SELECT) k |= 1u << FH1_KEY_SELECT;
     if (p->misc & FH1B_MISC_SYSTEM) k |= 1u << FH1_KEY_MENU;
+    if (p->buttons & FH1B_BTN_L1) k |= 1u << FH1_KEY_L1;
+    if (p->buttons & FH1B_BTN_R1) k |= 1u << FH1_KEY_R1;
     return k;
 }
 
@@ -514,8 +516,8 @@ static void on_board(br_t *b, const uint8_t *buf, int n)
 static void on_keys(br_t *b, uint32_t k)
 {
     static const struct { uint32_t key; uint32_t btn; } map[6] = {
-        { 1u << FH1_KEY_START, FH1_PAD_BTN_START }, { 1u << FH1_KEY_SELECT, FH1_PAD_BTN_SELECT }, { 1u << FH1_KEY_A, FH1_PAD_BTN_A },
-        { 1u << FH1_KEY_B, FH1_PAD_BTN_B }, { 1u << FH1_KEY_LEFT, FH1_PAD_BTN_LEFT }, { 1u << FH1_KEY_RIGHT, FH1_PAD_BTN_RIGHT },
+        { 1u << FH1_KEY_START, FH1_PAD_BTN_START }, { 1u << FH1_KEY_SELECT, FH1_PAD_BTN_SELECT }, { 1u << FH1_KEY_RED, FH1_PAD_BTN_A },
+        { 1u << FH1_KEY_YELLOW, FH1_PAD_BTN_B }, { 1u << FH1_KEY_LEFT, FH1_PAD_BTN_LEFT }, { 1u << FH1_KEY_RIGHT, FH1_PAD_BTN_RIGHT },
     };
     fh1_pad_state_t st = { .time_ms = now_ms() };
     for (int i = 0; i < 6; i++) {

@@ -223,10 +223,45 @@ static void restore_cb(void *u)
     fh1_win_t *w = fh1_win_create(T("Restore"), 220, 150);
     if (!w) return;
     s_rest.win = w;
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, restore_closed, NULL);
     for (int i = 0; i < n; i++) fh1_ui_button(w, fh1_win_body(w), s_rest.names[i], restore_pick, (void *)(intptr_t)i);
+}
+
+// ── Bringing back a removed user (their copy kept in internal storage) ──
+
+static void back_pick(void *u)
+{
+    const int i = (int)(intptr_t)u;
+    char file[40], id[FH1_USER_ID_LEN + 1];
+    strlcpy(file, s_rest.names[i], sizeof(file));
+    if (s_rest.win) fh1_win_close(s_rest.win);
+    const esp_err_t r = fh1_users_restore_removed(file, id);
+    if (r == ESP_ERR_INVALID_SIZE) fh1_ui_message(T("Bring back"), T("Someone here has that name: rename them first."));
+    else if (r == ESP_ERR_INVALID_STATE) fh1_ui_message(T("Bring back"), T("That user is already here."));
+    else if (r != ESP_OK) fh1_ui_message(T("Bring back"), T("It did not work."));
+    else {
+        fh1_user_t nu;
+        char b[96], who[32];
+        fh1_users_get(id, &nu);
+        label_of(&nu, who, sizeof(who));
+        snprintf(b, sizeof(b), T("%s is back."), who);
+        fh1_ui_message(T("Bring back"), b);
+    }
+}
+
+static void back_cb(void *u)
+{
+    const int n = fh1_users_removed(s_rest.names, 8);
+    if (!n) return;
+    fh1_win_t *w = fh1_win_create(T("Bring back"), 220, 150);
+    if (!w) return;
+    s_rest.win = w;
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
+    fh1_win_set_hints(w, h, 2);
+    fh1_win_on_close(w, restore_closed, NULL);
+    for (int i = 0; i < n; i++) fh1_ui_button(w, fh1_win_body(w), s_rest.names[i], back_pick, (void *)(intptr_t)i);
 }
 
 // ── The menu ──
@@ -387,6 +422,8 @@ void users_menu_fill(fh1_win_t *win)
     snprintf(c, sizeof(c), "%s (%d)", T("People nearby"), fh1_contacts_count());
     fh1_ui_button(win, body, c, contacts_open, NULL);
     fh1_ui_button(win, body, T("Restore from SD"), restore_cb, NULL);
+    char gone[1][40];
+    if (fh1_users_removed(gone, 1)) fh1_ui_button(win, body, T("Bring back"), back_cb, NULL);
 }
 
 // ── The avatar editor ──
@@ -542,7 +579,7 @@ static void editor_open(const char *id)
     strlcpy(s_ed.id, id, sizeof(s_ed.id));
     avatar_of(&u, &s_ed.a);
     s_ed.px = heap_caps_malloc(FH1_AVATAR_FULL_W * FH1_AVATAR_FULL_H * 4, MALLOC_CAP_SPIRAM);
-    const fh1_hint_t h[] = { { FH1_HINT_LEFTRIGHT, T("Change") }, { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_HINT_LEFTRIGHT, T("Change") }, { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 3);
     fh1_win_on_key(w, ed_key, NULL);
     fh1_win_on_close(w, ed_closed, NULL);
@@ -751,12 +788,32 @@ static void owner_cb(void *u)
     with_pin(fh1_users_owner(), owner_go);
 }
 
+// Removing a user: asked twice (the safe answer first both times); all of them is kept in internal storage first
+// (fh1_users_remove keeps them always), to bring back from the Users menu.
+static void remove_sure(bool yes, void *u)
+{
+    if (!yes) return;
+    fh1_user_t t;
+    char who[32] = "";
+    if (fh1_users_get(s_target, &t)) label_of(&t, who, sizeof(who));
+    esp_err_t r = fh1_users_remove(s_target);
+    if (r != ESP_OK) {
+        err_message(r);
+        return;
+    }
+    char b[160];
+    snprintf(b, sizeof(b), T("%s was removed. A copy is kept on this FH1: Users > Bring back."), who);
+    fh1_ui_message(T("Remove"), b);
+}
 static void remove_yes(bool yes, void *u)
 {
-    if (yes) {
-        esp_err_t r = fh1_users_remove(s_target);
-        if (r != ESP_OK) err_message(r);
-    }
+    if (!yes) return;
+    fh1_user_t t;
+    if (!fh1_users_get(s_target, &t)) return;
+    char b[160], who[32];
+    label_of(&t, who, sizeof(who));
+    snprintf(b, sizeof(b), T("Last step: remove %s now? Their saves and settings leave this list."), who);
+    fh1_ui_confirm(T("Remove"), b, remove_sure, NULL);
 }
 static void remove_go(void)
 {
@@ -765,7 +822,7 @@ static void remove_go(void)
     if (!fh1_users_get(s_target, &t)) return;
     char b[160], who[32];
     label_of(&t, who, sizeof(who));
-    snprintf(b, sizeof(b), T("Remove %s and their saves from this FH1? Without a backup this cannot be undone."), who);
+    snprintf(b, sizeof(b), T("Remove %s from this FH1? A copy of them is kept first."), who);
     fh1_ui_confirm(T("Remove"), b, remove_yes, NULL);
 }
 static void remove_cb(void *u)
@@ -811,7 +868,7 @@ static void pads_window(bool free_them)
     memset(&s_pads, 0, sizeof(s_pads));
     s_pads.win = w;
     s_pads.free = free_them;
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, pads_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);
@@ -910,7 +967,7 @@ static void user_open(const char *id)
     memset(&s_user, 0, sizeof(s_user));
     s_user.win = w;
     strlcpy(s_user.id, id, sizeof(s_user.id));
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, user_closed, NULL);
     user_fill();
@@ -956,7 +1013,7 @@ void users_pick_for_pad(const char *pad_id)
     if (!w) return;
     s_belong_win = w;
     strlcpy(s_belong_pad, pad_id, sizeof(s_belong_pad));
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, belong_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);
@@ -1107,7 +1164,7 @@ static void contacts_open(void *u)
     fh1_win_t *w = fh1_win_create(T("People nearby"), 240, 190);
     if (!w) return;
     s_ct.win = w;
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, ct_closed, NULL);
     contacts_fill();
@@ -1134,7 +1191,7 @@ static void contact_open(void *u)
     if (!w) return;
     s_ct.one = w;
     strlcpy(s_ct.id, c.u.id, sizeof(s_ct.id));
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, ct_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);
@@ -1236,7 +1293,7 @@ static void fr_fill(void)
             if (!((pass == 0 && req) || (pass == 1 && fr) || (pass == 2 && sent))) continue;
             char b[64], who[40];
             who_name(ids[i], who, sizeof(who));
-            snprintf(b, sizeof(b), "%s%s", who, req ? T(" · wants to be friends (A: accept)") : sent ? T(" · waiting") : "");
+            snprintf(b, sizeof(b), "%s%s", who, req ? T(" · wants to be friends (red: accept)") : sent ? T(" · waiting") : "");
             strlcpy(s_fr.ids[k], ids[i], sizeof(s_fr.ids[k]));
             face_button(s_fr.win, body, ids[i], b, fr_row, (void *)(intptr_t)k++);
         }
@@ -1260,7 +1317,7 @@ static void fr_add_open(void *u)
     fh1_win_t *w = fh1_win_create(T("Add a friend"), 230, 170);
     if (!w) return;
     s_fr.add = w;
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Ask") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Ask") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, fr_add_closed, NULL);
     lv_obj_t *body = fh1_win_body(w);
@@ -1303,7 +1360,7 @@ static void friends_open(void *u)
     if (!w) return;
     s_fr.win = w;
     strlcpy(s_fr.local, me.id, sizeof(s_fr.local));
-    const fh1_hint_t h[] = { { FH1_KEY_A, T("Choose") }, { FH1_KEY_B, T("Back") } };
+    const fh1_hint_t h[] = { { FH1_KEY_RED, T("Choose") }, { FH1_KEY_YELLOW, T("Back") } };
     fh1_win_set_hints(w, h, 2);
     fh1_win_on_close(w, fr_closed, NULL);
     fr_fill();

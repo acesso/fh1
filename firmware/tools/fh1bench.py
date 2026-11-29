@@ -217,11 +217,11 @@ async def duelo(ws):
     async def fight(ws):
         while True:
             await key(ws, "right", True)
-            for k in ["a", "b", "a"]:
+            for k in ["red", "yellow", "red"]:
                 await tap(ws, k, gap=0.3)
             await key(ws, "right", False)
             await key(ws, "left", True)
-            for k in ["a", "x", "a"]:
+            for k in ["red", "blue", "red"]:
                 await tap(ws, k, gap=0.3)
             await key(ws, "left", False)
     await drain(ws)

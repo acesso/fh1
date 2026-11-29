@@ -11,5 +11,6 @@ void music_set_mode(music_mode_t m);       // saved
 void music_position(int *index, int *count);
 void music_deck_closed(void);              // UI task
 
-// music_deck.c (UI task): the full-screen deck, until B or Menu.
+// music_deck.c (UI task): the full-screen deck, until yellow or Menu.
 void music_deck_open(void);
+bool music_deck_take_recorded(void);      // a mic recording was saved since the last call
