@@ -2,6 +2,88 @@
 
 Releases of the FH1 firmware and its apps, newest first. Each is a tag (`vX.Y.Z`) on `main`.
 
+## 0.10.0 (2026-11-28)
+
+The first FH1 board runs (the first hardware milestone); sleep and switching off; the button lights in the games
+(SDK 0.12); users' settings and backups; Táticas da Ilha's spells on the lights and its island scene; Construção
+Legal's day and night, tents and colours.
+
+### The FH1 board
+
+- **The first unit is built** and runs its own firmware: the ST7789 screen at 40 MHz, the lit face buttons, L1 and
+  R1 on two MCP23017s, the stick, ES8311 sound and microphone, a 4-bit micro-SD, battery and charger, the clock and
+  the motion sensor. The LoRa radio is not fitted yet. Wiring, layout and renders as built (`hardware/`).
+- **Its own controls as a gamepad** (the FH1 in the controllers' list); the controller test takes every key.
+- **Doom on it:** 43 to 51 fps in Freedoom's timed demos (26 in demo3).
+- The Guition stays the board the firmware started on: built for development, not a target.
+
+### System
+
+- **Menu** goes back to the system from any app, asking before it closes a game (a warning over a full-screen
+  app's frozen picture, a dialog over a windowed one); apps never see Menu.
+- **L1 and R1** (SDK 0.11): menus, views and pages; the emulators' options moved to them.
+- **Installer:** the SD card first when one is in, uninstalling can keep the saved data, the available packages'
+  state (new, update, installed).
+- **Sleep and switching off:** dim after 1 minute without keys on the battery (3 on USB), dark after 3 (10 on USB):
+  the lights off, a full-screen app frozen, any key wakes it and does nothing else. On the cell the FH1 board then
+  rests (light sleep: panel, amplifier, stick and lights off; a button wakes it) and switches off after 15 minutes
+  dark (deep sleep: a button starts it again); not while Bluetooth bridges run, never during a transfer. System >
+  Switch off (Desligar) does it at once, through the same shutdown as a restart (the app closes and saves, the
+  windows close); a firmware update not yet confirmed is confirmed first, so it stays.
+- **Users:** each user's theme, language, sounds and volume follow them (kept in their folder, put back when they
+  become player 1); backups carry the user's whole folder (saves, apps' data, settings); removing a user asks twice
+  and keeps them first (Bring back in the Users menu).
+- **Sound:** a game's sound effects play over the music (mixed into it, one clock for the output) instead of
+  breaking it up.
+- **Console:** `delete_music` removes a music file.
+
+### SDK 0.12
+
+- **The button lights' timing:** blink, patterns, sequences, and cues timed by the firmware against the presses
+  (hit, early, late, wrong, miss, with the offset); `fh1_lights_shown` for boards without lights; dev commands
+  `!lblink`, `!lpattern`, `!lcue`.
+
+### Táticas da Ilha 0.15.0
+
+- **Spells on the button lights, level by level:** level k is k lights in a row (a level 3 spell, 1 + 2 + 3), a
+  face button at random each; a miss casts the last level completed (level 0 the least). Power and PM are the
+  level's share of the spell's (Fogo at a top level of 3: 1 to 4 PM), "Perfeito!" at the top; each level reached
+  grows a glow and an aura round the caster. Windows by difficulty (chosen on the title).
+- **Criticals and defence** from hero level 5: a light at a sword's blow and at a bite, no sign but the light.
+- **The island scene** at the end of fase 1, fuller and slower: the heroes cheer until a button, the summary, the
+  ground shaking, the island growing, the shadow powering up and calling a creature of each realm's second fase,
+  the heroes cornered, the fourth hero's portal and the walk out.
+- **Tests** (the Konami code on the title): unlock everything, a quick battle, the test field, the showcase, and
+  Último golpe (the boss of the last fase 1 at its last blow, the scene after it).
+- L1/R1 turn the view.
+
+### Construção Legal 0.11.0
+
+- **Day and night:** a 5 + 5 minute day kept by the world's owner, a clock in the corner; night darker and bluer,
+  windows and camp fires glowing; sleeping in a bed at night skips it when everyone sleeps.
+- **Tents:** a tent is slept in at night; four make a pavilion, walked into and out of from any side (a bed and a
+  carpet inside). **Camp fires** of wood or stones.
+- **2 x 2 houses of any colours:** each side takes one of the four houses' colours.
+- **The button lights while building** (red where it may build, blinking when refused; L1/R1 with variants);
+  outside, red lit where red does something. The build bar fits the screen.
+
+### Other packages
+
+- Duelo 0.4.1 and Teste de tela 0.2.1: the face buttons by colour. Doom 0.1.1: L1/R1 strafe.
+
+### Engine and tools
+
+- `fx_night`, `fx_glow_draw`, `ui_clock`, `interior_origin`; `fart_extend_more` (up to four added packs at once);
+  long banner lines in the small letters.
+- `fh1model.py`: per-side materials (a building's sides in four colours), tents; `fpk.py` reads the SDK version
+  from `fh1_sdk.h`; `elfcheck.py` takes exports by name.
+- Host tests: the light cues answered by script (Táticas' `cues`), `tents.script`, `chain.script`, `lasthit.script`.
+
+### Simulator
+
+- The FH1 board's firmware boots in the browser: the S3's SD host is modelled with no card in it, so the card
+  probe fails at once instead of stalling the boot.
+
 ## 0.9.0 (2026-11-18)
 
 Doom on the FH1, and SDK 0.10 for porting C games to it.

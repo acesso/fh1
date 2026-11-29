@@ -16,7 +16,7 @@ It borrows its building style from an ESP32-S3 Wi-Fi bridge built earlier: modul
 
 - **Pocket size:** two 120 × 80 mm perfboards in a sandwich, one 18650 cell.
 - **Colour screen:** 2.8" IPS, 320 × 240, fast enough for 60 fps Game Boy Color emulation.
-- **Controls:** a PSP-style thumbstick and lit A, B, X, Y buttons in the SNES layout, plus Start, Select and Menu. No touch screen.
+- **Controls:** a PSP-style thumbstick and four lit buttons in the SNES diamond, known by colour (red, yellow, blue, green), plus Start, Select and Menu. No touch screen.
 - **Audio:** a mono speaker and a microphone, voice quality.
 - **Battery life first:** hours of play, days of standby.
 - **Storage and updates:** micro-SD for ROMs and data; firmware and app updates over the air.
@@ -24,7 +24,14 @@ It borrows its building style from an ESP32-S3 Wi-Fi bridge built earlier: modul
 
 ## Status
 
-The parts for **two devices** are bought; placement is drawn and wiring routed; nothing is soldered yet. The firmware runs on a Guition ESP32-4848S040 dev board (`firmware/README.md`), with Bluetooth controllers through an ESP32 bridge (`bridge/`). Releases and what each added: `CHANGELOG.md`.
+**First hardware milestone:** the first FH1 is built and runs its own firmware: the screen, the lit buttons, the
+stick, L1 and R1, sound in and out, the micro-SD card, the battery and charger, the clock and the motion sensor. The
+LoRa radio is not fitted yet. Apps and their assets install on the SD card.
+
+The firmware started on a **Guition ESP32-4848S040**, a dev board with similar hardware (ESP32-S3, PSRAM, a
+screen, SD, sound). It still builds and runs there for development, but it is not a target: once the FH series
+matures it is no longer supported. Bluetooth controllers connect through an ESP32 bridge (`bridge/`). Releases and
+what each added: `CHANGELOG.md`.
 
 ## Ideas
 
@@ -36,14 +43,11 @@ Future ideas and pending work; each leaves this list when it lands.
 - **Theme and sound packages:** themes and voices as installable packages (the palette, the look's pictures as
   art, the sounds as a bank) listed in the Temas app beside the built-in ones, with a live preview; footer chips
   and status icons drawn by the look too.
-- **Releases:** each release carries the firmware for every board (`fh1`, `guition`) as its own download.
 - **Simulator:**
   - faster in the browser;
   - the micro-SD card and Wi-Fi.
-- **FH1 hardware:** a third GPIO expander on the second board for the camera and later modules; a faster display
-  link, first 80 MHz SPI tested on the built board, then an 8-bit 8080 bus if needed (`hardware/open-questions.md`
-  22 and 23).
-- **FH1 board firmware:** the ES8311 codec setup, the micro-SD slot, the battery level, the IMU, the L and R buttons (wired; the input set has no L/R keys yet).
+- **FH1 hardware:** the LoRa radio; a third GPIO expander on the second board for the camera and later modules; a
+  screen module with its TE line out, to end tearing (`hardware/open-questions.md`).
 - **Táticas da Ilha:**
   - difficulty that adapts to the player;
   - the shadow villain (he first shows himself when the island grows: a hero's body in dark violet) fought as
@@ -62,16 +66,30 @@ Future ideas and pending work; each leaves this list when it lands.
   through the S3's LCD_CAM into PSRAM, tens of MHz in bursts) and an audio-range oscilloscope (the ADC by DMA, about
   80,000 samples a second, 0-3.1 V; other ranges need an input stage). Needs an SDK capability that grants a few
   designated pins to an app, and a small probe header (the FH1 board has almost no free GPIOs).
-- **Roaming profiles:** a user's saves and settings following them between units: a user who plays on another FH1
-  brings their saved states along (fetched from their home unit over Wi-Fi, signed with their key), plays there,
-  and their progress goes back; conflicts shown when both sides changed. Today a saved state can be put into a
-  user's folder by hand (`POST /fh1/state`, `firmware/docs/users.md`).
+- **Users: management and sync between units** (decided, not built): per user, each app's data with its size
+  (delete one, copy or move it to another user); an owner's overview (role, PIN, controllers, data, last played,
+  last backup and sync); data left by users no longer there; remove all visitors, and an optional expiry. A
+  user's signed profile names the unit they were made on, the only one holding their PIN; another unit's owner can
+  copy a nearby user (a clone there: no PIN, drifting from the original until synced by hand) or bring a clone's
+  data up to date, pull only: authorised by the user's PIN checked at their unit (or a confirmation on the other
+  unit's screen), one time for the whole user's data, the newer side shown and chosen, the version replaced kept to
+  go back to. SD backups restore as a clone, or move a user's home to a new unit (a lost one). Today a saved state
+  can be put into a user's folder by hand (`POST /fh1/state`, `firmware/docs/users.md`).
 - **Doom:**
   - music (the WAD's MUS songs through an OPL synthesizer on the audio stream);
   - saved games and the menus on the FH1's keys, a WAD picker;
-  - the FH1's own content for its FPS engine, and play with friends over the network;
-  - on the radio unit: the 256-colour full screen and 8-bit sounds (SDK 0.10) in its firmware;
+  - play with friends over the network;
   - faster: the masked walls and sprite clipping, the SD card at 40 MHz.
+- **PrBoom as the FPS engine for our own games:** a game is a WAD (our maps, art and sounds; monsters and weapons
+  changed through DeHackEd and MBF) on the installed Doom engine, shared by every game, each a package of its own in
+  the launcher. Needs a converter from our art to Doom's graphics and palette, a WAD build step in `firmware/tools`,
+  and the game package that names its WAD. Doom's limits stay: 2.5D, no rooms over rooms; new mechanics mean engine
+  code (GPL).
+- **Rhythm games:** a timing-match mechanic scored by how close each press lands (perfect, good, miss), for games
+  synced to music (in the style of guitar or dance games), on the button lights' cue timing.
+- **A bridge between units:** a bridge stays with the unit using it until that one lets go or goes quiet; another
+  unit that remembers it is told it is busy ("in use by another FH1") instead of taking it over (two units that
+  remember one bridge take it from each other in turn today).
 - **Isometric engine:** ground under a floating slab (a cell with a column and a slab over it), and a shadow
   on it.
 
@@ -79,6 +97,7 @@ Future ideas and pending work; each leaves this list when it lands.
 
 | Path | What |
 |---|---|
+| `hardware/README.md` | The hardware files, and which parts have arrived |
 | `hardware/requirements.md` | Features turned into hardware requirements |
 | `hardware/architecture.md` | Block diagram, buses, power tree, GPIO budget, power budget |
 | `hardware/parts.md` | Parts list |
