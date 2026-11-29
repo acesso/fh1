@@ -17,9 +17,18 @@ for p in "$@"; do
   "$fw/tools/pkgbuild.sh" "$fw/apps/packages/$p"
   cp "$fw/apps/packages/$p"/*.fpk "$out/"
 done
+# A recipe's "variants" ({"22k": 22050}) are packed too, as version <version>-<name> (rpg-sfx_3-22k.fpk); the bank at
+# the recipe's own rate is built last, so the pool's folder ends with it.
+py=${FH1_PYTHON:-/usr/bin/python3}
 for recipe in "$repo"/assets/pools/*/sfx.json; do
   pool=$(dirname "$recipe")
-  (cd "$pool" && "${FH1_PYTHON:-/usr/bin/python3}" "$fw/tools/fh1sfx.py" build sfx.json && rm -f ./*.fpk && python "$fw/tools/fpk.py" pack .)
+  (cd "$pool" && rm -f ./*.fpk
+   version=$("$py" -c 'import json; print(json.load(open("manifest.json"))["version"])')
+   "$py" -c 'import json; [print(k, v) for k, v in json.load(open("sfx.json")).get("variants", {}).items()]' |
+   while read -r name rate; do
+     "$py" "$fw/tools/fh1sfx.py" build sfx.json --rate "$rate" && python "$fw/tools/fpk.py" pack . --version "$version-$name"
+   done
+   "$py" "$fw/tools/fh1sfx.py" build sfx.json && python "$fw/tools/fpk.py" pack .)
   cp "$pool"/*.fpk "$out/"
 done
 ls -l "$out"

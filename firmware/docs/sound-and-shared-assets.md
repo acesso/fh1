@@ -2,7 +2,7 @@
 
 ## The sound pack, measured
 
-`assets/RPG_Essentials_Free.zip`: 49 sound effects in five folders (battle, menu, movement, attack magic,
+RPG Essentials Free (`assets/packs/rpg-essentials-sfx/`): 49 sound effects in five folders (battle, menu, movement, attack magic,
 buffs and heals).
 
 - **As delivered:** 44.1 kHz, 24-bit, stereo, each file padded with silence to a fixed length: 25.5 MB in all.
@@ -112,9 +112,15 @@ Events, mapped by name in the game's recipe:
 
 ## Decided and built (2026-11-08)
 
-- **Format:** mono, 22.05 kHz, 16-bit PCM (half the first pack's 44.1 kHz: room for bigger games on a unit with no
-  card, the user's choice), trimmed and levelled as above: `assets/pools/rpg-sfx/` (`sfx.json`, built by
-  `tools/fh1sfx.py`), version 2: 48 sounds, 53 s, 2.3 MB. The mixer resamples to 44.1 kHz.
+- **Format:** mono, 16-bit PCM, trimmed and levelled as above: `assets/pools/rpg-sfx/` (`sfx.json`, built by
+  `tools/fh1sfx.py`), version 3: 48 sounds, 53 s, in two builds of one package (`tools/build-packages.sh` packs
+  the recipe's `"variants"` too):
+  - `rpg-sfx_3.fpk`, 44.1 kHz, 4.7 MB: for a unit with an SD card;
+  - `rpg-sfx_3-22k.fpk` (version `3-22k`), 22.05 kHz, 2.3 MB: for a unit with no card, room for bigger games
+    beside it (the simulator's).
+
+  The mixer resamples to 44.1 kHz. Táticas da Ilha keeps a battle's sounds from a bank above 32 kHz at half rate
+  in memory (pairs averaged as they load).
 - **Where:** asset packages, like apps, install to `/sd/assets/<id>/` when an SD card is in, else to
   `/int/assets/<id>/` (the manifest's `"where"` no longer decides). Packages may be up to 64 MB over the dev console's upload.
 - **Loading per state:** the menus' sounds when the game starts (about 0.3 MB); a battle's sounds before it,

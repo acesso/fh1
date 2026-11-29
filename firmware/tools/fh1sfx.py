@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Sound effects for the FH1: WAV files into a sound bank (.fsfx), by rules chosen from folder and file names.
 
-  fh1sfx.py build <recipe.json> [-o out.fsfx]     the bank, and a preview WAV of every sound
+  fh1sfx.py build <recipe.json> [-o out.fsfx] [--rate HZ]   the bank (at the recipe's rate, or HZ), and a preview
+                                                             WAV of every sound
   fh1sfx.py show <file.fsfx>                       its sounds
 
 Recipe (paths relative to it):
@@ -10,6 +11,7 @@ Recipe (paths relative to it):
     "previews": "build/sfx-preview",
     "sources": ["../../packs/rpg-essentials-sfx"],       folders searched for *.wav
     "rate": 44100,                                         every sound at this rate, 16-bit mono
+    "variants": {"22k": 22050},                            other rates packed as well (tools/build-packages.sh)
     "trim_db": -48, "fade_ms": 15, "peak_db": -3,
     "gain": {"12_Player_Movement_SFX": -9, "10_UI_Menu_SFX": -6, "8_Buffs_Heals_SFX": -3}
   }
@@ -72,10 +74,10 @@ def name_of(path):
     return re.sub(r"^\d+_", "", stem).lower()[:31]
 
 
-def build(recipe_path, out=None):
+def build(recipe_path, out=None, rate=None):
     root = os.path.dirname(os.path.abspath(recipe_path))
     r = json.load(open(recipe_path))
-    rate = r.get("rate", 44100)
+    rate = rate or r.get("rate", 44100)
     files = []
     for s in r["sources"]:
         files += sorted(glob.glob(os.path.join(root, s, "**", "*.wav"), recursive=True))
@@ -141,10 +143,10 @@ def show(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("build"); s.add_argument("recipe"); s.add_argument("-o", "--out")
+    s = sub.add_parser("build"); s.add_argument("recipe"); s.add_argument("-o", "--out"); s.add_argument("--rate", type=int)
     s = sub.add_parser("show"); s.add_argument("file")
     a = ap.parse_args()
-    build(a.recipe, a.out) if a.cmd == "build" else show(a.file)
+    build(a.recipe, a.out, a.rate) if a.cmd == "build" else show(a.file)
 
 
 if __name__ == "__main__":

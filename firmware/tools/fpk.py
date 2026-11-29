@@ -5,7 +5,8 @@ An .fpk (named <id>_<version>.fpk) is an uncompressed ustar archive holding mani
 an icon and an assets/ folder. An asset package ("kind": "assets") has no app.elf: only assets/, installed once to
 /sd/assets/<id> (with an SD card in) or /int/assets/<id>, for every app that names it in "uses".
 
-  fpk.py pack <app dir> [-o out.fpk]     app dir holds manifest.json and build/<name>.app.elf (or app.elf)
+  fpk.py pack <app dir> [-o out.fpk] [--version V]   app dir holds manifest.json and build/<name>.app.elf (or app.elf);
+                                     --version packs it under another version (a variant)
   fpk.py check <file.fpk>                verify layout, manifest and checksums, as the device would
   fpk.py list <file.fpk>                 show the manifest and the files
   fpk.py upload <file.fpk> --code NNNNNN [--host fh1.local] [--to sd|int]
@@ -76,6 +77,9 @@ def pack(args):
     with open(os.path.join(d, "manifest.json"), "rb") as f:
         manifest_raw = f.read()
     manifest = json.loads(manifest_raw)
+    if args.version:                                     # a variant of the package (another build of its assets)
+        manifest["version"] = args.version
+        manifest_raw = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode()
     errors = check_manifest(manifest)
     if errors:
         sys.exit("manifest.json:\n  " + "\n  ".join(errors))
@@ -166,7 +170,8 @@ def upload(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("pack"); s.add_argument("dir"); s.add_argument("-o", "--output"); s.set_defaults(fn=pack)
+    s = sub.add_parser("pack"); s.add_argument("dir"); s.add_argument("-o", "--output"); s.add_argument("--version")
+    s.set_defaults(fn=pack)
     s = sub.add_parser("check"); s.add_argument("file"); s.set_defaults(fn=check)
     s = sub.add_parser("list"); s.add_argument("file"); s.set_defaults(fn=listing)
     s = sub.add_parser("upload"); s.add_argument("file"); s.add_argument("--code", required=True)

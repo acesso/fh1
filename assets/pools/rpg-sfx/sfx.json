@@ -4,7 +4,8 @@
   "sources": [
     "../../packs/rpg-essentials-sfx"
   ],
-  "rate": 22050,
+  "rate": 44100,
+  "variants": {"22k": 22050},
   "trim_db": -48,
   "fade_ms": 15,
   "peak_db": -3,

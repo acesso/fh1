@@ -83,8 +83,9 @@ jobs:
           (cd esp32sim && tools/wasm-build.sh)
       - name: Flash image and site
         run: |
-          # Every package but Doom: the simulator has no SD card nor network for its WAD
-          simulator/build-flash.sh dl/firmware-fh1 fh1.bin $(ls dl/packages/*.fpk | grep -v /doom_)
+          # Every package but Doom (the simulator has no SD card nor network for its WAD), and the sound pools' variants
+          # for a unit with no card (rpg-sfx_3-22k.fpk, not the full-rate rpg-sfx_3.fpk)
+          simulator/build-flash.sh dl/firmware-fh1 fh1.bin $(ls dl/packages/*.fpk | grep -v -E '/doom_|/rpg-sfx_[0-9]+\.fpk$')
           simulator/build-site.sh esp32sim fh1.bin site
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }

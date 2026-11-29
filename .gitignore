@@ -7,3 +7,8 @@
 build*/
 sdkconfig
 sdkconfig.old
+
+# asset downloads (archives, ripped sheets): only the extracted packs and pools are kept
+/assets/*
+!/assets/packs/
+!/assets/pools/
