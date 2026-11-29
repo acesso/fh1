@@ -273,7 +273,7 @@ index d4be5617..24a52592 100644
                      // Bound each browser message to about one second of encoder motion.
 diff --git a/esp32s3/src/board/fh1.rs b/esp32s3/src/board/fh1.rs
 new file mode 100644
-index 00000000..2d35ec1e
+index 00000000..e519b490
 --- /dev/null
 +++ b/esp32s3/src/board/fh1.rs
 @@ -0,0 +1,146 @@
@@ -283,7 +283,7 @@ index 00000000..2d35ec1e
 +//! the amplifier enable, the radio's lines, L on GPB5 and R on GPB6), an ES8311 codec (0x18) and a PCF8563
 +//! clock (0x51); I2S to the codec on BCK 16, WS 10, DOUT 14; the stick on ADC GPIO2 (X) and GPIO4 (Y); Menu
 +//! on GPIO0.
-+//! Not modelled: the micro-SD slot (SDMMC), the E28 radio (SPI3), the IMU, the L1 and R1 buttons.
++//! The micro-SD slot is the S3's SD host with no card in it (commands time out at once). Not modelled: the E28 radio (SPI3), the IMU, the L1 and R1 buttons.
 +//! Keys (`press` from the UI, `press NAME` in scripts): red, yellow, blue, green, start, select on MCP #1 GPA0-5, menu on GPIO0.
 +//! The stick is two ADC voltages (`adc 2 V`, `adc 4 V`; 1.65 V centred, low = left / up). `lights()` gives the
 +//! red, yellow, blue and green buttons' LEDs in their colours.
@@ -458,10 +458,26 @@ index 0f6845aa..62d0b99c 100644
          _ => None,
      }
 diff --git a/esp32s3/src/bus.rs b/esp32s3/src/bus.rs
-index 017614d5..23112fe3 100644
+index 017614d5..6b03aab8 100644
 --- a/esp32s3/src/bus.rs
 +++ b/esp32s3/src/bus.rs
-@@ -884,12 +884,14 @@ impl Bus for SocBus {
+@@ -581,6 +581,15 @@ impl SocBus {
+         } else {
+             self.irq_dirty |= (old_input ^ self.periph.gpio.input) & self.periph.gpio.int_ena_pins != 0;
+         }
++        if self.periph.sdmmc.pending() {                      // an SD command: no card, so no data to move
++            struct NoData;
++            impl esp_periph::sdmmc::SdmmcMemory for NoData {
++                fn read(&mut self, _a: u32, _b: &mut [u8]) -> Result<(), emu_core::Fault> { Err(emu_core::Fault::Unmapped) }
++                fn write(&mut self, _a: u32, _d: &[u8]) -> Result<(), emu_core::Fault> { Err(emu_core::Fault::Unmapped) }
++            }
++            self.periph.sdmmc.run(&mut NoData);
++            self.irq_dirty = true;
++        }
+         if self.periph.spi_exec {
+             self.periph.spi_exec = false;
+             self.periph.spi1.execute(&mut self.flash, &mut self.psram);
+@@ -884,12 +893,14 @@ impl Bus for SocBus {
  impl SocBus {
      fn cadence_active(&self) -> bool {
          let p = &self.periph;
@@ -478,7 +494,7 @@ index 017614d5..23112fe3 100644
              || p.wifi.link.ap().is_some() || p.wifi.link.net().is_some() || !p.wifi.tx_pending.is_empty()
              || p.aes.dma_pending || p.sha.dma_pending
              || p.spi2.has_pending_transfer() || p.spi2.dma_tx_pending.is_some()
-@@ -909,6 +911,9 @@ impl SocBus {
+@@ -909,6 +920,9 @@ impl SocBus {
              let until = u64::from(self.tick_pending).saturating_add(deadline.saturating_sub(self.cycles));
              budget = budget.min(until.clamp(1, u64::from(MAX_TICK_DEFER)) as u32);
          }
@@ -488,7 +504,7 @@ index 017614d5..23112fe3 100644
          if let Some(deadline) = self.board.next_deadline() {
              let until_deadline = u64::from(self.tick_pending)
                  .saturating_add(deadline.saturating_sub(self.cycles))
-@@ -925,6 +930,29 @@ impl SocBus {
+@@ -925,6 +939,29 @@ impl SocBus {
          self.tick_budget = budget;
      }
  
@@ -589,6 +605,53 @@ index 40a5864d..c5d02b66 100644
      // Real MMIO writes must switch the cap immediately in both directions.
      let mut bus = SocBus::new(1024, 1024, [0; 6]);
      bus.write32(0x6003_8010, 2).unwrap();
+diff --git a/esp32s3/src/periph.rs b/esp32s3/src/periph.rs
+index b4b2c226..bf0a4b6f 100644
+--- a/esp32s3/src/periph.rs
++++ b/esp32s3/src/periph.rs
+@@ -17,6 +17,8 @@ pub const SRC_GPIO: usize = 16;
+ pub const SRC_UART0: usize = 27;
+ pub const SRC_UART1: usize = 28;
+ pub const SRC_UART2: usize = 29;
++/// ETS_SDIO_HOST_INTR_SOURCE (components/soc/esp32s3/include/soc/interrupts.h: after UART2).
++pub const SRC_SDIO_HOST: usize = 30;
+ pub const SRC_SPI2: usize = 21;
+ /// ETS_SPI3_INTR_SOURCE (IDF v5.5.5 components/soc/esp32s3/include/soc/interrupts.h:41; v4.4.8
+ /// components/soc/esp32s3/include/soc/periph_defs.h:81).
+@@ -349,6 +351,9 @@ pub struct Peripherals {
+     pub intmatrix_dirty: bool,
+     pub ledc: Ledc,
+     pub mcpwm: [Mcpwm; 2],
++    /// The SD/MMC host (esp_periph::sdmmc), no card in either slot: commands end at once with a response timeout,
++    /// so a driver probing for a card fails fast instead of polling a block that never answers.
++    pub sdmmc: esp_periph::sdmmc::Sdmmc,
+ }
+ 
+ // Every peripheral, where it sits, and its interrupt source numbers. Entries for one block are
+@@ -396,6 +401,7 @@ device_set! { Peripherals; clock: (clock) CPU_HZ, [(ClockDomain::Systimer, 15),
+     0x3a "AES" (aes) => [SRC_AES];
+     0x3c "RSA" (rsa) => [SRC_RSA];
+     0x06 "FE" (fe) @ 0x174..=0x177 => [];
++    0x28 "SDMMC" (sdmmc) => [SRC_SDIO_HOST];
+ }
+ 
+ impl DeviceSet for Peripherals {
+@@ -409,6 +415,7 @@ impl DeviceSet for Peripherals {
+             0xc2 if !write => self.intmatrix.status = self.source_status(),   // INTERRUPT_*_STATUS reads the live sources
+             0x35 => self.wifi.now_cycles = self.clock.cycles(),               // TSF timestamps
+             0x08 => self.rtc.now_cycles = self.clock.cycles(),                // SENS ADC samples analog sources at this time
++            0x28 => self.sdmmc.now_ns = (self.clock.cycles() as u128 * 1_000_000_000 / CPU_HZ as u128) as u64,
+             _ => {}
+         }
+     }
+@@ -427,6 +434,7 @@ impl Peripherals {
+             io_mux: RegRam::new(), misc: Misc::new(), fake_reads: std::env::var("ESP_EMU_FAKE_READ").ok().map(|v| v.split(',').filter_map(|e| { let mut p = e.split(':'); let a = u32::from_str_radix(p.next()?.trim_start_matches("0x"), 16).ok()?; let o = u32::from_str_radix(p.next().unwrap_or("0").trim_start_matches("0x"), 16).ok()?; let m = u32::from_str_radix(p.next().unwrap_or("ffffffff").trim_start_matches("0x"), 16).ok()?; Some((a, (o, m))) }).collect()).unwrap_or_default(),
+             clock: Self::new_clock(),
+             spi_exec: false, last_status: [0; 4], intmatrix_dirty: false,
++            sdmmc: { let mut h = esp_periph::sdmmc::Sdmmc::new(esp_periph::sdmmc::SdmmcLayout::Esp32); h.card_detect_n = 3; h },
+         }
+     }
+ 
 diff --git a/wasm/src/s3.rs b/wasm/src/s3.rs
 index d8ef487c..a197ad63 100644
 --- a/wasm/src/s3.rs

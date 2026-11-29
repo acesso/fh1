@@ -10,9 +10,11 @@ firmware in the browser. The binary is the same one the FH1 board runs, on an em
 - the thumbstick on the ADC (GPIO2 and GPIO4, 1.65 V centred, low = left / up);
 - Menu on GPIO0;
 - the I2S sound, played through Web Audio;
-- ES8311 and PCF8563 stubs.
+- ES8311 and PCF8563 stubs;
+- the S3's SD host with no card in it: the firmware's probe fails at once (without it the driver polled a block that
+  never answers for 5 s, minutes in the browser).
 
-Not modelled yet: the micro-SD slot, the radio, the IMU, Wi-Fi.
+Not modelled yet: a card in the micro-SD slot, the radio, the IMU, Wi-Fi.
 
 | File | What |
 |---|---|
