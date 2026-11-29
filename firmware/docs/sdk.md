@@ -33,7 +33,7 @@ build/<name>.app.elf  ──tools/fpk.py pack──▶  <id>_<version>.fpk  (man
   `/sd/apps/<id>/` when an SD card is in (it holds far more and reads about half again as fast: 10 MB/s against
   6.7 MB/s on the FH1), else `/int/apps/<id>/`; a copy on the other medium is removed. Listed in the APPS menu; the
   apps on a card show while it is in. `fh1_app_dir()` gives the app its folder, wherever it is.
-- **Versions:** `FH1_SDK_MAJOR.FH1_SDK_MINOR` (now 0.12). A minor version only adds functions; a major one
+- **Versions:** `FH1_SDK_MAJOR.FH1_SDK_MINOR` (now 0.13). A minor version only adds functions; a major one
   means rebuilding apps. The installer refuses an app built for another major, or for a newer minor than the
   firmware has. The table of what each version added is in [`PLAN.md`](../PLAN.md) ("App packages").
 
@@ -113,8 +113,9 @@ and write `manifest.json`. An app that draws in loops sets `CONFIG_COMPILER_OPTI
 - **Hello FH1** ([`apps/packages/hello`](../apps/packages/hello), SDK 0.4): the template. Windows and buttons,
   the SDK version and the device's capabilities, a beep that says so when there is no sound device, player 1's
   face and a notification, a count kept as a saved state and visits as a setting (both per user).
-- **Duelo** ([`apps/packages/duel`](../apps/packages/duel), SDK 0.9): a sword duel for two players, best of three
-  rounds, on the canvas. The controllers' motion are the blades (turned on its side: the height; a swing
+- **Duelo** ([`apps/packages/duel`](../apps/packages/duel), SDK 0.11): a sword duel for two players, best of three
+  rounds, on the canvas. A hit rumbles the struck player's controller by the blow's power (longest on a knock-out),
+  a block lightly, a parry the attacker's. The controllers' motion are the blades (turned on its side: the height; a swing
   strikes); a shoulder button guards (pressed just before a blow: a parry that stuns), the right face button
   dodges back. Without motion the D-pad aims and the bottom button strikes; the FH1 plays when player 2 has no
   controller. A how-to screen per controller comes first. The fighters are 16-bit fighting-game sprites (black
@@ -159,6 +160,7 @@ and write `manifest.json`. An app that draws in loops sets `CONFIG_COMPILER_OPTI
 | Button lights | `fh1_lights_set` (each of red, yellow, blue, green, L1 and R1 on or off: `FH1_LIGHT_*`), `fh1_lights_auto` (back to lit while held), `fh1_lights_available` | 0.11 |
 | Lights' timing | `fh1_lights_blink`, `_pattern` (heartbeat, alarm, chase), `_sequence`, `_cue` / `_cue_result` / `_cue_cancel` (a light for a window, the press timed by the firmware: hit, early, late, wrong, miss), `_shown` (to draw them where there are no lights) | 0.12 |
 | Shoulder keys | `FH1_KEY_L1`, `FH1_KEY_R1` (the FH1's own and a controller's L1 and R1), `FH1_HINT_L1R1` (their chip for hints and `fh1_px_key`) | 0.11 |
+| Rumble | `fh1_pad_rumble(player, weak, strong, ms)`: a player's controller's two motors (0-255) for up to 5 s, on controllers that have them (through a bridge: DualSense, DualShock 4, Xbox, Switch Pro); false without one | 0.13 |
 
 The C library an app may use is listed at the top of `fh1_sdk.h`: memory, strings, formatted text, files
 (`fopen` ... `rename`), `qsort`, `rand`, time, and `sinf cosf sqrtf floorf atan2f fabsf asinf`. SDK 0.10 adds

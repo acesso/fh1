@@ -14,7 +14,7 @@
 #include <stddef.h>
 
 #define FH1_SDK_MAJOR 0
-#define FH1_SDK_MINOR 12              // 2: gamepads with motion, a canvas to draw on. 3: triangles, text width.
+#define FH1_SDK_MINOR 13              // 2: gamepads with motion, a canvas to draw on. 3: triangles, text width.
                                       // 4: users (who plays, their face), notifications, settings, saved states
                                       // 5: full screen, the app's own folder
                                       // 6: development commands from the console
@@ -24,6 +24,7 @@
                                       // 10: more of the C library for ported games (string, ctype, stdio, 64-bit division)
                                       // 11: the button lights, each on or off
                                       // 12: the lights' timing: blinks, patterns, sequences, cues timed against presses
+                                      // 13: rumble on the players' controllers
 
 #ifdef __cplusplus
 extern "C" {
@@ -112,6 +113,10 @@ bool fh1_pad(int player, fh1_pad_t *out);                          // false: no 
 bool fh1_pad_info(int player, char *name, size_t n, uint32_t *rgb, bool *motion);   // its name, colour (0xRRGGBB), motion
 void fh1_pad_motion(bool on);
 void fh1_pad_hold_keys(bool hold);
+// SDK 0.13: a player's controller rumbles: its weak (high, light) and strong (low, heavy) motors 0-255, for ms (up to
+// 5000; a new call replaces the last, 0 stops it). False: no local controller for that player or one without rumble
+// (a network guest's is not reached).
+bool fh1_pad_rumble(int player, int weak, int strong, int ms);
 
 // ── Button lights (SDK 0.11) ──
 // The FH1's lit buttons, each on or off (no dimming). By default each is on while its button is held; an app that

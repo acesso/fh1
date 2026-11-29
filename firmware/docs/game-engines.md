@@ -173,7 +173,8 @@ it can change without flashing firmware, then moved into the firmware once its A
   `FLAG_MS` each), `flag_draw` (its cloth in any two colours, through `fart_map`): a team's, a realm's, a tower's.
 - **Output:** one binary pack in the package's `assets/`, and preview sheets (PNG) to check by eye.
 - **Sources** are in the repository's `assets/packs/<pack>/` (the repository is private), each pack as its
-  author ships it. A build writes the SHA-256 of every input next to the pack (`*.sources.json`).
+  author ships it, extracted. The downloaded archives and sheets stay out of the repository: anything else at
+  `assets/`'s top is ignored by git. A build writes the SHA-256 of every input next to the pack (`*.sources.json`).
 
 ### Art sources
 
@@ -351,7 +352,9 @@ it can change without flashing firmware, then moved into the firmware once its A
     island this way (the old land kept, the new land in waves from the old shore).
   - **The whole screen** (`fx.c`): `fx_screen` starts a negative flash (fully inverted, then easing back), a wave
     (each row slid by a sine of its height) or a shake (an offset the game adds to the camera while drawing), at a
-    strength 1–3; `fx_screen_apply` draws the first two over the frame, before the game's panels.
+    strength 1–3; `fx_screen_apply` draws the first two over the frame, before the game's panels. A shake also
+    rumbles every local player's controller (by its strength, up to 1.5 s); `fx_rumble` rumbles them for a game's
+    own moments (SDK 0.13's `fh1_pad_rumble`).
   - **The water's loop:** 6 frames of 170 ms; the still tile is not one of them, so the loop never rests on a
     flat frame.
   - **Measured on the Guition:** a frame 6–8 ms; spinning 10–12 ms; the layer rebuilt in 11 ms; all 52 water cells

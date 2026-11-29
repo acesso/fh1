@@ -1,4 +1,5 @@
 #include "fx.h"
+#include "fh1_sdk.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,12 +47,22 @@ static struct { bool on, flicker; float x, y; int r, strength; uint16_t c; } s_l
 static uint32_t s_clock;                                         // lights' flicker
 
 
+void fx_rumble(int weak, int strong, int ms)
+{
+    for (int p = 0; p < 4; p++) fh1_pad_rumble(p, weak, strong, ms);
+}
+
 void fx_screen(int kind, uint32_t ms, int strength)
 {
     if (kind < 0 || kind >= FX_SCREENS) return;
     s_screen[kind].t = 0;
     s_screen[kind].len = ms;
     s_screen[kind].strength = strength < 1 ? 1 : strength > 3 ? 3 : strength;
+    if (kind == FX_SCREEN_SHAKE) {                               // felt too: the stronger, the heavier
+        static const uint8_t weak[4] = { 0, 70, 120, 180 }, heavy[4] = { 0, 40, 110, 220 };
+        const int k = s_screen[kind].strength;
+        fx_rumble(weak[k], heavy[k], ms > 1500 ? 1500 : (int)ms);
+    }
 }
 
 static void screen_update(uint32_t dt)

@@ -57,4 +57,7 @@ void fx_night(uint16_t *px, int w, int h, int level);
 enum { FX_SCREEN_NEGATIVE, FX_SCREEN_WAVE, FX_SCREEN_SHAKE, FX_SCREENS };
 void fx_screen(int kind, uint32_t ms, int strength);
 void fx_screen_offset(int *dx, int *dy);
+// Rumble (SDK 0.11): every local player's controller that has motors, weak (high, light) and strong (low, heavy)
+// 0-255 for ms. A shake (fx_screen) rumbles by itself, by its strength, up to 1.5 s.
+void fx_rumble(int weak, int strong, int ms);
 void fx_screen_apply(uint16_t *px, int w, int h);

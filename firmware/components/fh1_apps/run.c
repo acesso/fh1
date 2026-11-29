@@ -169,6 +169,15 @@ bool fh1_pad_info(int player, char *name, size_t n, uint32_t *rgb, bool *motion)
     return true;
 }
 
+bool fh1_pad_rumble(int player, int weak, int strong, int ms)
+{
+    fh1_gamepad_info_t g;
+    if (np_remote(player) || !fh1_gamepad_of_player(player, &g) || !(g.caps & FH1_PAD_CAP_RUMBLE)) return false;
+    const int w = weak < 0 ? 0 : weak > 255 ? 255 : weak, s = strong < 0 ? 0 : strong > 255 ? 255 : strong;
+    const int t = ms < 0 ? 0 : ms > 5000 ? 5000 : ms;
+    return fh1_gamepad_rumble(g.id, (uint8_t)w, (uint8_t)s, (uint16_t)t);
+}
+
 void fh1_pad_motion(bool on)
 {
     if (on == s_app.motion) return;
@@ -937,6 +946,7 @@ static const struct esp_elfsym s_sdk_syms[] = {
     ESP_ELFSYM_EXPORT(fh1_pad),
     ESP_ELFSYM_EXPORT(fh1_pad_info),
     ESP_ELFSYM_EXPORT(fh1_pad_motion),
+    ESP_ELFSYM_EXPORT(fh1_pad_rumble),
     ESP_ELFSYM_EXPORT(fh1_pad_hold_keys),
     ESP_ELFSYM_EXPORT(fh1_canvas),
     ESP_ELFSYM_EXPORT(fh1_canvas_fill),
