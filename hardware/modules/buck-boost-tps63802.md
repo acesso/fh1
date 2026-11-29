@@ -14,12 +14,19 @@ status: read off the seller's images
   - **VIN** and **GND** on the left end, **VOUT** and **GND** on the right end.
   - Each pad has **two holes 2.53 mm apart**, so it lands on the perfboard grid.
 - **Output jumpers:** **3V3**, **4V2** and **5V**, solder bridges.
-- **PS pad:** bottom left. The TPS63802's MODE pin: power-save (auto PFM/PWM) or forced PWM.
+- **PS pad:** bottom left, an open two-pad jumper; neither pad connects to GND. The TPS63802's MODE pin: power-save (auto PFM/PWM) or forced PWM.
 - **No EN pad is visible.** EN is probably tied to VIN on the board.
+
+## From the seller's listing
+- **Input:** 1.3–5.5 V, starts from 1.8 V.
+- **Output jumpers:** exactly one bridged. Never none, never two. A custom voltage takes the empty 0603 R1 (R1 = 91 kΩ × (VOUT × 0.5 − 1)) with all three open.
+- **PS, measured on the first module:** with PS open and 4.16 V in, one pad reads VIN and the other 0 V (MODE, held low). Open is power-save; bridging ties MODE to VIN and forces PWM, as the listing's text says (its picture says the opposite). **Leave PS open.** VOUT reads 3.31–3.32 V on the 3V3 jumper.
+- **The listing on PS:** it contradicts itself. The picture says "solder = power-saving mode"; the text says bridging "enables high-performance mode (default open)". Power-save idles at about 26 µA. The idle current settles it (`bench-tests.md`, step 2).
+- **Maximum output current at 3.3 V** (measured in PWM mode): 450 mA from 1.5 V in, 1000 mA from 2.5 V, 1400 mA from 3.7 V, 1300 mA from 5 V.
 
 ## Inferred — needs your confirmation
 1. **Jumpers:** bridge **3V3** only, and check it reads 3.30 V before connecting anything.
-2. **PS / MODE:** it must select **power-save mode** (MODE low, auto PFM/PWM). That gives the datasheet's ~11 µA idle, which the standby budget relies on. Forced PWM would idle at several mA. Check where the PS pad goes and what the board does by default.
+2. **PS / MODE:** it must select **power-save mode** (MODE low, auto PFM/PWM). That gives the datasheet's ~11 µA idle (the listing measured 26 µA for the module), which the standby budget relies on. Forced PWM would idle at several mA. PS open is power-save (measured): leave it open.
 3. **EN:** no EN pad, so the off switch is a **P-MOSFET switch on VSYS** (see below).
 
 ## Use in this project

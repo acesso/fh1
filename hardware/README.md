@@ -7,6 +7,7 @@ The FH1's hardware plan:
 | `requirements.md` | Features turned into hardware requirements |
 | `architecture.md` | The block diagram, buses, power tree, GPIO budget and power budget |
 | `parts.md` | **The parts list**, with the checks to make on arrival |
+| `bench-tests.md` | The checklist for testing each module on the bench before wiring |
 | `wiring.md` | The GPIO map, the MCP23017 pins, the power rails and routing rules |
 | `layout.md` | The mechanical plan: the two boards, and what goes on each face |
 | `modules/` | Module notes: dimensions and pinouts |
@@ -44,7 +45,7 @@ The items are `parts.md`'s, under the same names. ✅ arrived · ⬜ not yet.
 | | Part | Planned | Note |
 |---|---|---|---|
 | ✅ | AO3401 P-MOSFET, SOT-23 | 50 | The bag marked "TG-102" |
-| ✅ | SOT-23 to SIP3 adapters | 50 | |
+| ✅ | SOT-23 to SIP3 adapters | 50 | Pins S, D, G: the drain in the middle (`modules/sot23-adapter-ao3401.md`) |
 | ✅ | 1N5819 Schottky | 100 | The only diode the design needs (the power path) |
 | ✅ | SS12D00 slide switch | 40 | The on/off switch |
 | ✅ | Polymer capacitor 10 V 470 µF | 1 pack | |

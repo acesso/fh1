@@ -21,8 +21,8 @@ status: read off the seller's photo
 - **USB-C:** power only (no data lines), like every TP4056 board.
 
 ## Inferred — needs your confirmation
-1. **OUT− is the protected negative.** It sits behind the protection switch, so the load goes on **OUT+/OUT−**, never straight on B+/B−. The protection then covers both over-discharge and short circuits.
-2. **Charge current:** 1 A is typical for these boards, set by the RPROG resistor (1.2 kΩ ≈ 1 A, 2.4 kΩ ≈ 500 mA). Read the resistor on arrival. If VIN through the S3 mini board's diode can't carry 1 A, swap RPROG for 2.4 kΩ.
+1. **Measured on the first board:** OUT is protected. B+ and OUT+ are one path; B− and OUT− beep as one with a cell on (the protector's FETs are on). A short across OUT cuts it, and it comes back by itself once the short is removed, without USB. So the load goes on **OUT+/OUT−**, never straight on B+/B−.
+2. **Charge current:** set by the RPROG resistor on pin 2 (I ≈ 1200 / R). The boards that arrived have a 1 kΩ (`102`): **1.2 A**, over the 1N5819's 1 A and hot in a closed case. Kept for now. Before the final build: replace it with a ¼ W 2.2 kΩ (≈ 550 mA) from pin 2's side to GND (`bench-tests.md`, step 1). Until then, charge from the charger's own USB-C.
 3. **CHRG and STDBY aren't on pads.** To read them on the expander, solder thin wires to the IC's pins 7 (CHRG) and 6 (STDBY), the chip in the middle of the board (or to the two LED cathodes). The pins are open-drain, so the expander inputs need pull-ups.
 
 ## Use in this project
