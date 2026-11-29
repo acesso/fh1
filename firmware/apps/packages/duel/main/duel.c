@@ -325,10 +325,12 @@ static void resolve(int i, uint32_t now)
             f->stun_until = now + STUN_MS;
             f->swing_at = 0;
             popup(px, py - 14, "Aparo!", 0xf4c21f);
+            fh1_pad_rumble(i, 160, 60, 220);                        // parried: the attacker's hands jar (SDK 0.13)
         } else {
             o->hp -= 1;
             o->x += f->facing * 4;
             popup(px, py - 14, "Defesa", 0xd8dee6);
+            fh1_pad_rumble(1 - i, 70, 20, 100);                      // blocked: a light knock
         }
         return;
     }
@@ -341,6 +343,9 @@ static void resolve(int i, uint32_t now)
     if (o->x < EDGE_X) o->x = EDGE_X;
     if (o->x > W - EDGE_X) o->x = W - EDGE_X;
     if (f->swing_power >= 18) popup(o->x, GROUND - 78, "Crítico!", 0xff6a4a);
+    // The one hit feels it, by the blow's power; a knock-out, longest.
+    const int p = (int)f->swing_power * 10;
+    fh1_pad_rumble(1 - i, p > 255 ? 255 : p, f->swing_power >= 18 ? 220 : 60, o->hp <= 0 ? 600 : 200);
     if (o->hp <= 0) {
         o->hp = 0;
         s_round_winner = i;

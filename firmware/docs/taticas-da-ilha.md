@@ -93,7 +93,7 @@ crosses each realm's fases and faces its Elemental. The title screen's "Históri
 - **Spells:** magic's level is the weapon's (a staff's). A spell adds the staff's roll + 1, twice when the staff
   is of the spell's element; then, on a target, twice against the element the spell beats ("Fraco!") and half
   against its own ("Resiste"). Cura heals 8 + 2 × level + that addition. The magic list shows each spell in its
-  element's colour, its PM and its addition ("4PM +3~4", gold when the staff doubles it), titled with the staff's
+  element's colour, its PM and its addition's base ("4PM +3", gold when the staff doubles it), titled with the staff's
   level ("Magia Nv 1"). A weapon's roll is halved the same way against its own element.
 - **Creatures:** their level + 2 + their kind's bonus, to +1, less the hero's armour; the Elemental strikes from
   3 cells away with its element. Every creature's attack is of its realm's element.
@@ -105,7 +105,8 @@ crosses each realm's fases and faces its Elemental. The title screen's "Históri
   lightning strike (casters) or the tempest arrow (wind wound round it in two spirals, white after-images, speed
   lines) that ends in a whirlwind rising round the target, crackling.
 - **Elemental armour** halves the damage of its own element ("Resiste" over the hero).
-- **The target's card** shows the range ("5~6"), "cai" when it surely falls, "cai?" when it may.
+- **What is shown is the base:** the target's card, the equip lists, the shop and a hero's attributes show the
+  lowest of a roll ("5", "Dano +3"); the luck above it is hidden. "cai" on the target's card: the base fells it.
 
 ## The button lights in battle
 
@@ -154,6 +155,11 @@ Difícil: spells 1500, 1100 or 800 ms; blows 320, 220 or 150 ms).
   back).
 - **In the shop:** level 0 always; level n once any realm's fase n is cleared; elemental weapons and armour of
   level n once their own realm's fase n is cleared. Nothing that does nothing is sold. Selling pays half.
+- **Owned and worn:** the bag holds what no hero wears. The shop's "Tem" counts both, and "em uso N" says how many
+  are worn. The sell list shows the gear worn too, greyed ("em uso"); choosing it asks whose to take off
+  ("Desequipar"), and it goes into the bag, to be sold. The party screen's gear list has "Tirar" at its end.
+- **Nothing worn:** "Sem arma" fights bare-handed (range 1, the hero's own damage only, no weapon drawn); "Sem
+  armadura" has defence 0.
 - **Coins** per creature: 4 + 2 × its level (bosses times their XP factor); half after a defeat.
 
 ## Screens
@@ -161,7 +167,9 @@ Difícil: spells 1500, 1100 or 800 ms; blows 320, 220 or 150 ms).
 Title (Continuar, a saved game's; Novo jogo, asking "Começar de novo? O jogo salvo será apagado." first when
 there is one; História; Sair) → Equipe (the party; Loja, the shop, from there) → Reinos (a card per realm: its slime, each fase's
 progress, its Elemental; the chosen realm's story) → the realm's path (its fases as tabs, Up/Down; its battles
-along a path, Left/Right; the chosen battle's creatures by kind and level and what it may pay) → loading (the
+along a path, Left/Right; the chosen battle's creatures by kind and level and what it may pay: a battle not won
+yet lists its first wave only, the second a surprise; creatures never met in that realm show "??????", in their
+colour and with their level) → loading (the
 battle's sounds) → the battle → the summary (each creature with its coins and XP, standing through its idle once
 and then dying, in its colours; the coins counting up; each hero's XP bar; a hero that levels up cheers twice, and
 a new gear level is announced; a hero knocked out stands, then kneels and shows "sem XP"; a cleared fase says what
@@ -218,14 +226,18 @@ stag), once, and lies still, its colour draining to a dim grey in under a second
 - **Menus:** the chosen line waves, a letter at a time, once a second (its note on the right stays still). In a
   hero's menu the west face button (Square, X on an Xbox pad, green on the FH1) goes straight to Esperar.
 - **Button icons** in the hints are player 1's controller's (SDK 0.8's `fh1_px_key`), and change with it.
+- **Rumble** (a controller with motors): every shake (a boss landing, the island growing, high spells), a hero's
+  blow landing (harder at the top of its roll, the luck the numbers do not show), a hero hit (lighter on Guarda), a
+  hero falling (long and heavy).
 - **Per user:** the progress is player 1's user's. When another user takes player 1's controller over, the game
   loads theirs and goes to the party screen ("Progresso de Avi"); a battle under way is left unsaved.
 
 ## The save
 
-`fh1_state_save("progresso")`, version 5: the roster (name, class, level, XP, weapon, armour, in the party), the
-bag (a count per goods, up to 128), the coins, the battles won in each realm's fases. A version 4 save (a bag of
-96) is carried over as it is. A version 3 save (before the realms)
+`fh1_state_save("progresso")`, version 6: the roster (name, class, level, XP, weapon, armour, in the party), the
+bag (a count per goods, up to 128), the coins, the battles won in each realm's fases, the creatures seen in each
+realm (a bit per kind, set when one is on the field). A version 5 or 4 save (a bag of 96) is carried over, its
+creatures seen those of the battles it has won. A version 3 save (before the realms)
 is upgraded when loaded: names, classes, levels (up to 15), the party, the coins and the potions are kept; gear
 goes back to each class's level 0, and the old weapons and armour in the bag are sold at half price.
 
@@ -275,7 +287,7 @@ of water, a yard, rocks, plants and stumps, a still floating slab and two groups
 two of the realm's creatures and its Alpha waiting off the field.
 
 **The suite:** `host/suite.sh [--device] [GROUP...]` runs the scripts in `host/tests/` (views, water, scenery,
-float, facing, cutaway, effects, fx, spells, chain, overlays, boss, colors, summary, party4, show, grow, lasthit, stress) and the older ones (regress), in sets (quick, the default;
+float, facing, cutaway, effects, fx, spells, chain, overlays, boss, colors, summary, party4, items, show, grow, lasthit, stress) and the older ones (regress), in sets (quick, the default;
 engine, game, all), and fails on writes outside the frame, commands not taken, layers that differ from a full
 build, checks that never reported, and crashes. Screenshots and a contact sheet per group: `host/out/suite/GROUP/`.
 `--device` runs them on the FH1 (`FH1_CODE`). On the PC the lights are timed as the firmware does and a script answers

@@ -32,7 +32,7 @@ static struct {
     uint32_t got;                    // frames read so far while loading (the bank's)
 } s_snd[S_COUNT];
 // Battle sounds from a bank above 32 kHz are kept at half its rate (pairs of samples averaged as they load), room for
-// bigger islands; the bank at 22 kHz (rpg-sfx 2) is kept as it is.
+// bigger islands; the 22 kHz build (rpg-sfx 3-22k) is kept as it is.
 #define HALVED(k) (s_def[k].set == SND_SET_BATTLE && s_snd[k].rate > 32000)
 static char s_path[128];
 static bool s_open;

@@ -355,6 +355,10 @@ static void hurt(int by, int target, int amount)
     }
     if (f->guard) amount = (amount + 1) / 2;                     // holding its ground: half (rounded up)
     f->hp -= amount;
+    if (f->hero) {                                               // a hero hit: a jolt, a heavy one when it falls
+        if (f->hp <= 0) fx_rumble(220, 220, 450);
+        else fx_rumble(f->guard ? 50 : 110, f->guard ? 30 : 80, 160);
+    }
     s_map.units[target].flash = 360;
     snprintf(t, sizeof(t), "%d", amount);
     popup(target, t, f->guard ? 0x9fd8ff : 0xffffff);
@@ -379,6 +383,7 @@ typedef struct {
     uint32_t t, impact, len;
     int proj;
     bool landed, counter, weak, resist, strong;
+    bool top;                        // the roll at its top (the luck above the base shown): a hero's is felt harder
     int element;                     // the attack's (an elemental weapon, a spell, a realm's creature)
     // The button lights (SDK 0.12). A hero's spell is cast level by level: level k is k lights in a row (a face button
     // at random each, the next lit once the last was answered), up to the caster's top level (or what their PM pays
@@ -549,7 +554,7 @@ static bool start_action(int a, int act, int what, int c, int r, bool counter)
     const int amount = e.lo + (e.hi > e.lo ? rand() % (e.hi - e.lo + 1) : 0);
     *q = (action_t){ .actor = a, .target = b, .act = act, .what = what, .amount = amount, .mp = e.mp, .proj = -1,
                      .counter = counter, .weak = e.weak, .resist = e.resist, .strong = e.strong, .element = e.element,
-                     .aura = -1 };
+                     .aura = -1, .top = e.hi > e.lo && e.lo > 0 && amount == e.hi };
     if (b != a) {
         u->dir = face_toward(u, c, r);
         u->aim = (int8_t)iso_aim8(u, c, r);                      // drawn facing the target, off the axes too
@@ -907,6 +912,9 @@ static void impact(action_t *q)
     }
     if (q->weak) popup_at(q->target, "Fraco!", 0xffb040, -11);
     if (q->resist || q->strong) popup_at(q->target, "Resiste", 0x9fd8ff, -11);
+    // Felt in the hands: a hero's blow lands (harder at the top of its roll), a hero is hit (hurt() below).
+    if (q->amount > 0 && s_f[q->actor].hero && !s_f[q->target].hero && !s_show)
+        fx_rumble(q->top ? 150 : 60, q->top ? 120 : 0, q->top ? 170 : 90);
     if (q->amount) hurt(q->actor, q->target, q->amount);
     if (q->mp) {
         char m[16];
@@ -1048,10 +1056,10 @@ static void open_list(int kind)
             spell_roll(f->h, k, &lo, &hi);
             s_list.items[n] = g_spells[k].name;
             s_list.colors[n] = g_spells[k].element ? g_elements[g_spells[k].element].rgb : 0x80ff90;
-            // Its PM: the first level's to the top's (a level's share each; the levels reached are paid).
+            // Its PM: the first level's to the top's (a level's share each; the levels reached are paid); its power's base (the roll above: hidden).
             const int T = spell_tier(f - s_f), lo_mp = s_show || s_tier_force ? g_spells[k].mp : spell_cost(k, 0, T);
-            if (lo_mp < g_spells[k].mp) snprintf(notes[n], sizeof(notes[n]), "%d-%dPM +%d~%d", lo_mp, g_spells[k].mp, lo, hi);
-            else snprintf(notes[n], sizeof(notes[n]), "%dPM +%d~%d", g_spells[k].mp, lo, hi);
+            if (lo_mp < g_spells[k].mp) snprintf(notes[n], sizeof(notes[n]), "%d-%dPM +%d", lo_mp, g_spells[k].mp, lo);
+            else snprintf(notes[n], sizeof(notes[n]), "%dPM +%d", g_spells[k].mp, lo);
             s_list.notes[n] = notes[n];
             s_list.note_colors[n] = spell_attuned(f->h, k) ? 0xffd040 : 0x9fd8ff;
             if (f->mp < lo_mp) s_list.off |= 1u << n;
@@ -1103,7 +1111,7 @@ static void wear(hero_t *h, int goods)
 {
     uint8_t *slot = g_goods[goods].kind == KIND_WEAPON ? &h->weapon : &h->armour;
     if (*slot == goods) return;
-    g_save.bag[*slot]++;
+    if (*slot != WEAPON_NONE && *slot != ARMOUR_NONE) g_save.bag[*slot]++;    // (nothing worn: nothing back)
     g_save.bag[goods]--;
     *slot = goods;
 }
@@ -1877,6 +1885,11 @@ static void update(uint32_t dt)
         show_update(dt);
         return;
     }
+    // The creatures on the field are seen (not a boss still to come, nor a wave not arrived, nor the island scene's
+    // summoned ones): named ahead from now on.
+    if (s_st != ST_SCENE)
+        for (int i = 0; i < s_map.nunits; i++)
+            if (!s_f[i].hero && !s_f[i].absent) foe_see(g_battle.realm, s_f[i].type);
     if (s_boss_in >= 0) {
         boss_step(dt);
         return;
@@ -2019,7 +2032,8 @@ static void draw_preview(const ui_t *u, int i, int x, int y, bool ok, const effe
         return;
     }
     const bool blink = (g_t / 220) % 2;
-    const int amount = e->hi, mp = e->mp;                          // the bar shows the most it can do
+    // Damage shows its base only (the roll's luck above it stays hidden); healing, what it restores.
+    const int amount = e->hi > 0 ? e->lo : e->hi, mp = e->mp;
     if (amount) {
         const int after = f->hp - amount < 0 ? 0 : f->hp - amount > f->hp_max ? f->hp_max : f->hp - amount;
         const int lo = after < f->hp ? after : f->hp, hi = after < f->hp ? f->hp : after;
@@ -2028,12 +2042,10 @@ static void draw_preview(const ui_t *u, int i, int x, int y, bool ok, const effe
         for (int yy = y + 20; yy < y + 22; yy++)
             for (int xx = x0; xx < x1 + (x1 == x0); xx++)
                 if (xx >= 0 && xx < u->w && yy < u->h) u->px[yy * u->w + xx] = c;
-        if (amount > 0 && e->lo != e->hi) snprintf(l, sizeof(l), "%d~%d", e->lo, e->hi);
-        else if (amount > 999 || amount < -999) snprintf(l, sizeof(l), "tudo");
+        if (amount > 999 || amount < -999) snprintf(l, sizeof(l), "tudo");
         else snprintf(l, sizeof(l), amount > 0 ? "-%d" : "+%d", amount > 0 ? amount : -amount);
         ui_text(u, x + 136 - 8 * (int)strlen(l), y + 5, l, amount > 0 ? 0xff7060 : 0x80ff90);
-        if (amount > 0 && f->hp - e->lo <= 0) ui_text(u, x + 62, y + 5, "cai", 0xff7060);
-        else if (amount > 0 && after == 0) ui_text(u, x + 62, y + 5, "cai?", 0xff7060);
+        if (amount > 0 && after == 0) ui_text(u, x + 62, y + 5, "cai", 0xff7060);
         if (e->weak) ui_text(u, x + 92, y + 28, "Fraco!", blink ? 0xffb040 : 0xffe080);
         else if (e->strong) ui_text(u, x + 84, y + 28, "Resiste", 0x9fd8ff);
     }

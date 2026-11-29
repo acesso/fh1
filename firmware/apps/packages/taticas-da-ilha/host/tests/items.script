@@ -1,0 +1,79 @@
+# The shop and the creatures seen. Buying a second Espada: the sell list has it at half price, the gear worn greyed
+# ("em uso"), "em uso 1" and "Tem 2" beside it; sold, the worn one is all that is left; A on it: "Desequipar",
+# Artur takes it off (it can be sold now), the party screen shows him "Sem arma". In a fase 2 battle not won yet the
+# preview lists the first wave only, its creatures never met as "??????" (their colours and levels kept); two down
+# and "Desistir": half the coins and XP ("metade"); back on the path, the creatures met are named. Bare hands in a
+# battle: no weapon drawn, the hero's own damage only.
+nosave
+coins 1000
+screen shop
+wait 30
+key A
+wait 20
+key RIGHT
+wait 20
+shot i00-sell-two
+key A
+wait 30
+shot i01-sold-one
+wait 30
+key A
+wait 20
+shot i02-desequipar
+key A
+wait 20
+shot i03-artur-took-off
+wait 50
+key B
+wait 20
+screen party
+wait 20
+key A
+wait 20
+key DOWN
+wait 5
+key DOWN
+wait 5
+key A
+wait 20
+shot i05-party-gear
+won 0 0 3
+won 1 0 3
+won 2 0 3
+won 3 0 3
+inparty 3 1
+screen path
+wait 30
+shot j01-fase2-first-wave
+go 0 1 0
+wait 200
+kill 4
+wait 2
+kill 5
+wait 30
+key START
+wait 10
+key DOWN
+wait 5
+key DOWN
+wait 5
+shot j02-desistir
+key A
+wait 60
+key A
+wait 300
+shot j03-summary-half
+key A
+wait 60
+screen path
+wait 30
+shot j04-fase2-seen
+go 0 0 0
+wait 200
+place 0 5 5 0
+place 4 6 5 2
+wait 20
+act 0 0 0 4
+wait 90
+log
+shot k01-bare-hit

@@ -4,10 +4,10 @@
 #
 #   host/suite.sh [--device] [GROUP...]      from the package's folder; no group: quick; "all": every group
 #
-# Groups: views water scenery float facing cutaway effects fx spells chain overlays boss colors summary party4 show grow lasthit stress
+# Groups: views water scenery float facing cutaway effects fx spells chain overlays boss colors summary party4 items show grow lasthit stress
 # (host/tests/GROUP.script), and regress (the older host scripts). Sets: quick = views scenery float facing
 # effects; engine = views water scenery float facing effects stress; game = fx spells chain overlays boss colors summary
-# party4 show grow regress. Each group writes its screenshots and a contact sheet (sheet.png) to host/out/suite/GROUP/ and fails on
+# party4 items show grow regress. Each group writes its screenshots and a contact sheet (sheet.png) to host/out/suite/GROUP/ and fails on
 # a write outside the frame (guard), a command the game did not take, a layer that differs from a full build
 # ("check: layer differs"), a layer check that never reported, or a crash.
 # --device runs the group scripts on the FH1 (FH1_CODE, FH1_HOST; host/device.py), saving off, with the frame times
@@ -20,10 +20,10 @@ groups="$*"
 expand() {
     for g in "$@"; do
         case $g in
-        all) echo views water scenery float facing cutaway effects fx spells chain overlays boss colors summary party4 show grow lasthit stress regress ;;
+        all) echo views water scenery float facing cutaway effects fx spells chain overlays boss colors summary party4 items show grow lasthit stress regress ;;
         quick) echo views scenery float facing effects ;;
         engine) echo views water scenery float facing cutaway effects stress ;;
-        game) echo fx spells chain overlays boss colors summary party4 show grow lasthit regress ;;
+        game) echo fx spells chain overlays boss colors summary party4 items show grow lasthit regress ;;
         *) echo "$g" ;;
         esac
     done

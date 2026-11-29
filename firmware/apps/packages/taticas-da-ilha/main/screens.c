@@ -305,12 +305,16 @@ static void open_gear(int kind)
         else if (kind == KIND_WEAPON) {
             int lo, hi;
             weapon_roll(k, &lo, &hi);
-            snprintf(notes[n], sizeof(notes[n]), "+%d~%d", lo, hi);
+            snprintf(notes[n], sizeof(notes[n]), "+%d", lo);           // its base: the roll above it hidden
         } else snprintf(notes[n], sizeof(notes[n]), "Df %d", g_goods[k].power);
         s_gear.notes[n] = notes[n];
         if (!ok) s_gear.off |= 1u << n;
         if (k == worn) s_gear.sel = n;
         s_gear_ids[n++] = k;
+    }
+    if (worn != WEAPON_NONE && worn != ARMOUR_NONE && n < UI_ITEMS) {   // take it off (back into the bag)
+        s_gear.items[n] = "Tirar";
+        s_gear_ids[n++] = kind == KIND_WEAPON ? WEAPON_NONE : ARMOUR_NONE;
     }
     s_gear.n = n;
     s_ps = PS_GEAR;
@@ -422,7 +426,7 @@ static void attrs_draw(const ui_t *u, const hero_t *h)
     int lo, hi;
     weapon_roll(h->weapon, &lo, &hi);
     char dmg[16];
-    snprintf(dmg, sizeof(dmg), "%d~%d", h->level + lo, h->level + hi);
+    snprintf(dmg, sizeof(dmg), "%d", h->level + lo);
     char lv[8];
     snprintf(lv, sizeof(lv), "%d", h->level);
     const struct { const char *k; int v; const char *s; } rows[] = {
@@ -560,10 +564,10 @@ screen_t party_frame(const ui_t *u, uint32_t dt)
             uint8_t *slot = s_gear_kind == KIND_WEAPON ? &h->weapon : &h->armour;
             const int g = s_gear_ids[r];
             if (s_gear.off & (1u << r)) break;                // (greyed: not chosen)
-            snd_play(S_EQUIP, 220);
+            snd_play(g == WEAPON_NONE || g == ARMOUR_NONE ? S_UNEQUIP : S_EQUIP, 220);
             if (*slot != g) {
-                g_save.bag[*slot]++;
-                g_save.bag[g]--;
+                if (*slot != WEAPON_NONE && *slot != ARMOUR_NONE) g_save.bag[*slot]++;
+                if (g != WEAPON_NONE && g != ARMOUR_NONE) g_save.bag[g]--;
                 *slot = g;
             }
             open_pmenu();
@@ -767,8 +771,11 @@ screen_t pick_frame(const ui_t *u, uint32_t dt)
     ui_text(u, bx + 8, by + 18, b.about, 0xe0e0e8);
     int coins = 0, ty = by + 32;
     ui_text(u, bx + 8, ty, "Inimigos:", 0xc8c8d0);
+    // A battle not won yet keeps its second wave a surprise: only the first is listed (and paid for). Creatures
+    // never met in this realm show "??????", in their colour and with their level.
+    const int listed = s_node >= won && b.grow ? b.n1 : b.n;
     bool shown[E_COUNT][2] = { { false } };                // by kind, casters apart
-    for (int k = 0; k < b.n; k++) {
+    for (int k = 0; k < listed; k++) {
         const int type = b.foes[k].type, cast = b.foes[k].caster;
         foe_t f;
         foe_make(type, r, b.foes[k].level, cast, &f);
@@ -776,9 +783,11 @@ screen_t pick_frame(const ui_t *u, uint32_t dt)
         if (shown[type][cast]) continue;
         shown[type][cast] = true;
         int cnt = 0;
-        for (int j = 0; j < b.n; j++) cnt += b.foes[j].type == type && b.foes[j].caster == cast;
-        if (f.boss || cast) snprintf(l, sizeof(l), "%s  Nv %d", f.name, b.foes[k].level);
-        else snprintf(l, sizeof(l), "%d %s  Nv %d", cnt, cnt > 1 ? foe_plural(type, r) : f.name, b.foes[k].level);
+        for (int j = 0; j < listed; j++) cnt += b.foes[j].type == type && b.foes[j].caster == cast;
+        const bool known = foe_seen(r, type);
+        const char *name = known ? f.name : "??????", *names = known ? foe_plural(type, r) : "??????";
+        if (f.boss || cast) snprintf(l, sizeof(l), "%s  Nv %d", name, b.foes[k].level);
+        else snprintf(l, sizeof(l), "%d %s  Nv %d", cnt, cnt > 1 ? names : name, b.foes[k].level);
         if (ty < u->h - 44) ui_text(u, bx + 88, ty, l, f.boss ? 0xffd060 : cast ? 0xd8a0ff : g_elements[rm->element].rgb);
         ty += 11;
     }
@@ -844,31 +853,57 @@ static bool s_selling;
 static ui_menu_t s_shop;
 static int s_shop_ids[UI_ITEMS];
 static int s_first;                        // the list scrolls: the first line shown
+// Selling something worn: who to take it off (heroes wearing it; the last line "Cancelar").
+static bool s_unequip;
+static ui_menu_t s_unq;
+static int s_unq_heroes[UI_ITEMS];
 
 static void shop_fill(void)
 {
     static char notes[UI_ITEMS][24];
-    memset(&s_shop, 0, sizeof(s_shop));
-    int n = 0, sel = 0;
-    for (int k = 0; k < g_ngoods; k++) {
-        if (s_selling ? !g_save.bag[k] : !goods_in_shop(k)) continue;
-        if (n >= s_first && n - s_first < UI_ITEMS) {
-            const int i = n - s_first;
-            s_shop.items[i] = g_goods[k].name;
-            snprintf(notes[i], sizeof(notes[i]), "%d", s_selling ? g_goods[k].price / 2 : g_goods[k].price);
-            s_shop.notes[i] = notes[i];
-            if (!s_selling && g_goods[k].price > (int)g_save.coins) s_shop.off |= 1u << i;
-            s_shop_ids[i] = k;
-            s_shop.n = i + 1;
+    for (int pass = 0; pass < 2; pass++) {                // (again from the top when the list got shorter)
+        memset(&s_shop, 0, sizeof(s_shop));
+        int n = 0;
+        for (int k = 0; k < g_ngoods; k++) {
+            // Selling: everything owned; what is only worn is greyed ("em uso"): choosing it offers to take it off.
+            if (s_selling ? !goods_owned(k) : !goods_in_shop(k)) continue;
+            if (n >= s_first && n - s_first < UI_ITEMS) {
+                const int i = n - s_first;
+                s_shop.items[i] = g_goods[k].name;
+                const bool worn_only = s_selling && !g_save.bag[k];
+                if (worn_only) snprintf(notes[i], sizeof(notes[i]), "em uso");
+                else snprintf(notes[i], sizeof(notes[i]), "%d", s_selling ? g_goods[k].price / 2 : g_goods[k].price);
+                s_shop.notes[i] = notes[i];
+                if (worn_only || (!s_selling && g_goods[k].price > (int)g_save.coins)) s_shop.off |= 1u << i;
+                s_shop_ids[i] = k;
+                s_shop.n = i + 1;
+            }
+            n++;
         }
-        n++;
+        if (s_shop.n || !s_first) break;
+        s_first = n > UI_ITEMS ? n - UI_ITEMS : 0;
     }
-    (void)sel;
+}
+
+static void unequip_open(int g)
+{
+    memset(&s_unq, 0, sizeof(s_unq));
+    s_unq.title = "Desequipar";
+    int n = 0;
+    for (int i = 0; i < ROSTER && n < UI_ITEMS - 1; i++)
+        if (g_save.heroes[i].weapon == g || g_save.heroes[i].armour == g) {
+            s_unq.items[n] = g_save.heroes[i].name;
+            s_unq_heroes[n++] = i;
+        }
+    s_unq.items[n] = "Cancelar";
+    s_unq_heroes[n++] = -1;
+    s_unq.n = n;
+    s_unequip = true;
 }
 
 void shop_enter(void)
 {
-    s_selling = false;
+    s_selling = s_unequip = false;
     s_first = 0;
     shop_fill();
 }
@@ -924,7 +959,7 @@ screen_t shop_frame(const ui_t *u, uint32_t dt)
         if (g->kind == KIND_WEAPON) {
             int lo, hi;
             weapon_roll(gi, &lo, &hi);
-            snprintf(l, sizeof(l), "Dano +%d~%d", lo, hi);
+            snprintf(l, sizeof(l), "Dano +%d", lo);
             ui_text(u, dx + 6, y, l, 0xe0e0e8);
             snprintf(l, sizeof(l), "Alcance %d", g->extra);
             ui_text(u, dx + 6, y + 11, l, 0xe0e0e8);
@@ -950,10 +985,38 @@ screen_t shop_frame(const ui_t *u, uint32_t dt)
             if (g->revive) ui_text(u, dx + 6, y + 22, "Reanima", 0xe0e0e8);
         }
         goods_icon(u, gi, dx + 28, ly + 104, true);
-        snprintf(l, sizeof(l), "Tem %d", g_save.bag[gi]);
+        // Owned: in the bag and worn (how many of them worn, above the picture).
+        const int worn = goods_worn(gi);
+        if (worn) {
+            snprintf(l, sizeof(l), "em uso %d", worn);
+            ui_text(u, dx + 6, ly + 92, l, 0x9fd8ff);
+        }
+        snprintf(l, sizeof(l), "Tem %d", goods_owned(gi));
         ui_text(u, dx + 6, ly + 138, l, 0xc8c8d0);
     }
     ui_hints(u, 8, u->h - 12, "{RED} ok  {LR} comprar/vender  {YELLOW} equipe", 0x8a96b0);
+    if (s_unequip) {                                    // whose to take off: a menu over the list
+        int bw, bh;
+        ui_menu_size(&s_unq, &bw, &bh);
+        ui_menu_draw(u, &s_unq, lx + 40, ly + 30, g_t);
+        const int r = ui_menu_key(&s_unq, menu_key());
+        if (r == UI_BACK || (r >= 0 && s_unq_heroes[r] < 0)) s_unequip = false;
+        else if (r >= 0) {
+            hero_t *h = &g_save.heroes[s_unq_heroes[r]];
+            const int g = s_shop_ids[s_shop.sel];
+            if (h->weapon == g) h->weapon = WEAPON_NONE;
+            if (h->armour == g) h->armour = ARMOUR_NONE;
+            if (g_save.bag[g] < 255) g_save.bag[g]++;
+            snd_play(S_UNEQUIP, 220);
+            snprintf(s_msg, sizeof(s_msg), "%s tirou %s", h->name, g_goods[g].name);
+            s_msg_until = g_t + 1400;
+            s_unequip = false;
+            const int sel = s_shop.sel;
+            shop_fill();
+            s_shop.sel = sel < s_shop.n ? sel : s_shop.n - 1;
+        }
+        return SCR_SHOP;
+    }
     if (s_msg[0] && g_t < s_msg_until) {
         ui_box(u, (u->w - len8(s_msg) - 16) / 2, u->h / 2 - 10, len8(s_msg) + 16, 20);
         ui_text(u, (u->w - len8(s_msg)) / 2, u->h / 2 - 4, s_msg, 0xffd080);
@@ -975,6 +1038,11 @@ screen_t shop_frame(const ui_t *u, uint32_t dt)
         s_first++;
         shop_fill();
         s_shop.sel = UI_ITEMS - 1;
+        return SCR_SHOP;
+    }
+    if (k == FH1_KEY_RED && s_selling && s_shop.n && !g_save.bag[s_shop_ids[s_shop.sel]]) {   // only worn: whose
+        snd_play(S_CONFIRM, 200);                                                          // to take off
+        unequip_open(s_shop_ids[s_shop.sel]);
         return SCR_SHOP;
     }
     const int sel = s_shop.sel;

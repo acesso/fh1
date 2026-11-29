@@ -2,8 +2,8 @@
   "id": "duel",
   "publisher": "org.fh1",
   "name": "Duelo",
-  "version": "0.4.1",
-  "sdk": "0.9",
+  "version": "0.4.2",
+  "sdk": "0.13",
   "entry": "app.elf",
   "needs": [],
   "wants": []

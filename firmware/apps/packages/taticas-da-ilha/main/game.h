@@ -52,8 +52,12 @@ typedef struct {
     uint8_t icon;                    // icon.N (16 x 16, the bag icons)
     int8_t big;                      // sword.N (32 x 32) for the shop's detail, or -1
 } goods_t;
-#define GOODS_MAX 128
-extern goods_t g_goods[GOODS_MAX];
+#define GOODS_MAX 128                // the catalogue (and the bag's size in the save)
+// Nothing worn: a hero's weapon or armour taken off (bare hands: range 1, no roll; no armour: defence 0). Entries of
+// their own at the table's end, so g_goods[h->weapon] always reads.
+#define WEAPON_NONE 254
+#define ARMOUR_NONE 255
+extern goods_t g_goods[256];
 extern int g_ngoods;
 void goods_init(void);
 // A weapon's addition to its hero's damage: lo..hi (level n: 2n + 1 .. 2n + 2).
@@ -102,12 +106,17 @@ typedef struct {
     uint32_t coins;
     uint8_t won[REALMS][TIERS];      // battles of each fase won, in order
     uint8_t realm, tier;             // the path last looked at
+    uint32_t seen[REALMS];           // the creatures met in each realm (bit: E_*): unseen ones are "??????" ahead
 } save_t;
 extern save_t g_save;
 void game_new(void);
 void game_load(void);
 bool game_saved(void);               // a game saved for player 1's user (the title's Continuar)
 void game_store(void);
+bool foe_seen(int realm, int type);
+void foe_see(int realm, int type);
+int goods_worn(int g);               // how many heroes wear it
+int goods_owned(int g);              // in the bag and worn
 extern bool g_nosave;
 extern bool g_test_lasthit;          // the tests' "último golpe": the next battle set up for its last blow (battle.c)
 int xp_next(int level);              // XP to reach the next level

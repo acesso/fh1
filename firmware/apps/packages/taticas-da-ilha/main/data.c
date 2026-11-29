@@ -77,7 +77,7 @@ const uint16_t *villain_shade(void)
 
 // ── The catalogue ──
 
-goods_t g_goods[GOODS_MAX];
+goods_t g_goods[256];
 int g_ngoods;
 
 static const char *const s_wname[4][GEAR_LEVELS] = {
@@ -120,6 +120,9 @@ static int add_goods(const char *name, int kind, int family, int level, int elem
 void goods_init(void)
 {
     if (g_ngoods) return;
+    g_goods[WEAPON_NONE] = (goods_t){ .name = "Sem arma", .kind = KIND_WEAPON, .family = FAM_NONE, .extra = 1, .icon = 0,
+                                      .big = -1 };
+    g_goods[ARMOUR_NONE] = (goods_t){ .name = "Sem armadura", .kind = KIND_ARMOUR, .family = FAM_NONE, .icon = 0, .big = -1 };
     for (int e = 0; e < EL_COUNT; e++) make_shade(s_shade[e], g_elements[e].rgb);
     make_glow(s_glow[EL_FIRE], 0x700800, 0xf06818, 0xffe070);
     make_glow(s_glow[EL_WATER], 0x082060, 0x2c8cf0, 0xc8f4ff);
@@ -188,8 +191,8 @@ int item_named(const char *n)
 void weapon_roll(int g, int *lo, int *hi)
 {
     const int l = g_goods[g].kind == KIND_WEAPON ? g_goods[g].level : 0;
-    *lo = 2 * l + 1;
-    *hi = 2 * l + 2;
+    *lo = g == WEAPON_NONE ? 0 : 2 * l + 1;                   // bare hands: the hero's own damage only
+    *hi = g == WEAPON_NONE ? 0 : 2 * l + 2;
 }
 
 bool spell_attuned(const hero_t *h, int spell)
@@ -552,7 +555,8 @@ battle_def_t g_battle;
 save_t g_save;
 result_t g_result;
 
-#define SAVE_VERSION 5                       // 2: the classes; 3: the chain; 4: the realms; 5: elemental armour
+#define SAVE_VERSION 6                       // 2: the classes; 3: the chain; 4: the realms; 5: elemental armour; 6: seen
+_Static_assert(E_COUNT <= 32, "save_t.seen holds a bit per creature kind");
 
 void game_new(void)
 {
@@ -604,6 +608,51 @@ typedef struct {
     uint8_t realm, tier;
 } save_v4_t;
 
+// Version 5: the same without the creatures seen.
+typedef struct {
+    uint32_t version;
+    hero_t heroes[ROSTER];
+    uint8_t bag[GOODS_MAX];
+    uint32_t coins;
+    uint8_t won[REALMS][TIERS];
+    uint8_t realm, tier;
+} save_v5_t;
+
+// An older save's creatures seen: every creature of the battles already won.
+static void seen_from_won(void)
+{
+    for (int r = 0; r < REALMS; r++)
+        for (int t = 0; t < TIERS; t++)
+            for (int i = 0; i < g_save.won[r][t] && i < g_tier_len[t]; i++) {
+                battle_def_t b;
+                battle_make(r, t, i, &b);
+                for (int k = 0; k < b.n; k++) foe_see(r, b.foes[k].type);
+            }
+}
+
+bool foe_seen(int realm, int type) { return realm >= 0 && realm < REALMS && (g_save.seen[realm] >> type & 1); }
+void foe_see(int realm, int type)
+{
+    if (realm >= 0 && realm < REALMS && type >= 0 && type < E_COUNT) g_save.seen[realm] |= 1u << type;
+}
+
+int goods_worn(int g)
+{
+    int n = 0;
+    for (int i = 0; i < ROSTER; i++) n += g_save.heroes[i].weapon == g || g_save.heroes[i].armour == g;
+    return n;
+}
+int goods_owned(int g) { return g_save.bag[g] + goods_worn(g); }
+
+static void game_upgrade_v5(const save_v5_t *o)
+{
+    game_new();
+    memcpy(&g_save, o, sizeof(*o));
+    g_save.version = SAVE_VERSION;
+    memset(g_save.seen, 0, sizeof(g_save.seen));
+    seen_from_won();
+}
+
 static void game_upgrade_v4(const save_v4_t *o)
 {
     game_new();
@@ -613,6 +662,7 @@ static void game_upgrade_v4(const save_v4_t *o)
     memcpy(g_save.won, o->won, sizeof(g_save.won));
     g_save.realm = o->realm;
     g_save.tier = o->tier;
+    seen_from_won();
 }
 
 static void game_upgrade(const save_v3_t *o)
@@ -647,12 +697,13 @@ bool game_owner_now(char *now, size_t n)
 
 void game_load(void)
 {
-    static union { save_t now; save_v4_t v4; save_v3_t v3; } buf;
+    static union { save_t now; save_v5_t v5; save_v4_t v4; save_v3_t v3; } buf;
     goods_init();
     g_owner[0] = 0;
     fh1_user(0, g_owner, sizeof(g_owner));
     const int n = fh1_state_load("progresso", &buf, sizeof(buf));
     if (n == (int)sizeof(save_t) && buf.now.version == SAVE_VERSION) g_save = buf.now;
+    else if (n == (int)sizeof(save_v5_t) && buf.v5.version == 5) game_upgrade_v5(&buf.v5);
     else if (n == (int)sizeof(save_v4_t) && buf.v4.version == 4) game_upgrade_v4(&buf.v4);
     else if (n == (int)sizeof(save_v3_t) && buf.v3.version == 3) {
         game_upgrade(&buf.v3);
@@ -662,7 +713,7 @@ void game_load(void)
 
 bool game_saved(void)
 {
-    static union { save_t now; save_v4_t v4; save_v3_t v3; } probe;   // (load refuses a buffer too small)
+    static union { save_t now; save_v5_t v5; save_v4_t v4; save_v3_t v3; } probe;   // (load refuses a buffer too small)
     return fh1_state_load("progresso", &probe, sizeof(probe)) > 0;
 }
 
@@ -765,7 +816,7 @@ const uint16_t *armour_look(int g, uint8_t *cover)
                                                      { T | L, T | L, T | L, T | A | L } };
     const goods_t *x = &g_goods[g];
     *cover = 0;
-    if (x->kind != KIND_ARMOUR) return NULL;
+    if (x->kind != KIND_ARMOUR || x->family < FAM_HEAVY || x->family > FAM_ROBE) return NULL;   // (none worn)
     const int f = x->family - FAM_HEAVY;
     *cover = covers[f][x->level];
     return x->element ? s_el_ramp[x->element] : ramps[f][x->level];

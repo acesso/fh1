@@ -127,6 +127,7 @@ bool fh1_pad(int player, fh1_pad_t *out)
                    (s_keys & 1u << 13 ? FH1_PAD_BTN_L2 : 0) | (s_keys & 1u << 14 ? FH1_PAD_BTN_R2 : 0);
     return true;
 }
+bool fh1_pad_rumble(int player, int weak, int strong, int ms) { (void)player; (void)weak; (void)strong; (void)ms; return false; }
 // The controller's style (host command "pad fh1|xbox|nintendo|ps") and its key icons, drawn simply.
 static int s_style;
 int fh1_pad_style(void) { return s_style; }

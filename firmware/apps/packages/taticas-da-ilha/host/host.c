@@ -135,6 +135,12 @@ int fh1_state_load(const char *n, void *d, size_t m)
     return s_saves[k].len;
 }
 bool fh1_pad(int player, fh1_pad_t *out) { (void)player; (void)out; return false; }   // no controllers on the PC
+// No motors on the PC: player 1's rumbles printed (the scripts' logs show what a controller would feel).
+bool fh1_pad_rumble(int player, int weak, int strong, int ms)
+{
+    if (!player) printf("rumble %d %d %d\n", weak, strong, ms);
+    return !player;
+}
 // The controller's style (host command "pad fh1|xbox|nintendo|ps") and its key icons, drawn simply.
 static int s_style;
 int fh1_pad_style(void) { return s_style; }
