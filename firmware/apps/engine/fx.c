@@ -407,16 +407,17 @@ void fx_light_off(int id)
     if (id >= 0 && id < LIGHTS) s_light[id].on = false;
 }
 
-// A light's glow added to the frame: brightest at its middle, nothing at its edge (the square of the distance).
-static void draw_light(uint16_t *px, int w, int h, int camx, int camy, int i)
+// A glow added to the frame at (cx, cy) on screen: brightest at its middle, nothing at its edge (the square of the
+// distance). seed: a flame's flicker apart from another's (0: steady).
+static void glow(uint16_t *px, int w, int h, int cx, int cy, int r, uint16_t c, int s, bool flicker, uint32_t seed)
 {
-    const int cx = (int)s_light[i].x - camx, cy = (int)s_light[i].y - camy, rx = s_light[i].r, ry = s_light[i].r / 2;
-    int s = s_light[i].strength;
-    if (s_light[i].flicker) {                                    // three slow waves: a flame's unsteady light
-        const float t = (float)s_clock;
+    const int rx = r < 2 ? 2 : r, ry = rx / 2;
+    if (flicker) {                                               // three slow waves: a flame's unsteady light
+        const float t = (float)(s_clock + seed * 977u);
         s = (int)(s * (0.82f + 0.1f * sinf(t * 0.011f) + 0.05f * sinf(t * 0.029f + 1.3f) + 0.03f * sinf(t * 0.071f + 0.4f)));
     }
-    const int lr = s_light[i].c >> 11, lg = (s_light[i].c >> 5) & 63, lb = s_light[i].c & 31;
+    if (cx + rx < 0 || cx - rx >= w || cy + ry < 0 || cy - ry >= h || s <= 0) return;
+    const int lr = c >> 11, lg = (c >> 5) & 63, lb = c & 31;
     for (int y = cy - ry; y <= cy + ry; y++) {
         if (y < 0 || y >= h) continue;
         const float dy = (float)(y - cy) / ry;
@@ -429,6 +430,29 @@ static void draw_light(uint16_t *px, int w, int h, int camx, int camy, int i)
             int r5 = (*p >> 11) + (lr * a >> 8), g6 = ((*p >> 5) & 63) + (lg * a >> 8), b5 = (*p & 31) + (lb * a >> 8);
             *p = (uint16_t)((r5 > 31 ? 31 : r5) << 11 | (g6 > 63 ? 63 : g6) << 5 | (b5 > 31 ? 31 : b5));
         }
+    }
+}
+
+static void draw_light(uint16_t *px, int w, int h, int camx, int camy, int i)
+{
+    glow(px, w, h, (int)s_light[i].x - camx, (int)s_light[i].y - camy, s_light[i].r, s_light[i].c, s_light[i].strength,
+         s_light[i].flicker, 0);
+}
+
+void fx_glow_draw(uint16_t *px, int w, int h, int x, int y, int r, uint16_t c, int strength, uint32_t flicker_seed)
+{
+    glow(px, w, h, x, y, r, c, strength, flicker_seed != 0, flicker_seed);
+}
+
+void fx_night(uint16_t *px, int w, int h, int level)
+{
+    if (level <= 0) return;
+    if (level > 256) level = 256;
+    const int k = 256 - level * 128 / 256, kb = 256 - level * 80 / 256, add = level >> 6;   // half the light, bluer
+    for (int i = 0, n = w * h; i < n; i++) {
+        const uint16_t c = px[i];
+        const int r = ((c >> 11) * k) >> 8, g = (((c >> 5) & 63) * k) >> 8, b = ((c & 31) * kb >> 8) + add;
+        px[i] = (uint16_t)(r << 11 | g << 5 | (b > 31 ? 31 : b));
     }
 }
 

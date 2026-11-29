@@ -70,6 +70,9 @@ bool interior_room(const interior_t *in, int gx, int gy, int *x, int *y, int *w,
 void interior_add(interior_t *in, const fart_t *a, int img, float x, float y, float depth);
 // A step (dx, dy: tiles) kept off walls and furniture: IN_EXIT into the door, IN_UP / IN_DOWN onto stairs.
 int interior_move(interior_t *in, const fart_t *a, float dx, float dy);
+// Where the floor's top-left lands on a w x h screen (the view on the walker, as interior_draw places it): a tile
+// (x, y) is drawn at (ox + x * IN_TILE, oy + y * IN_TILE).
+void interior_origin(const interior_t *in, int w, int h, int *ox, int *oy);
 // The floor into px (w x h), the view on the walker; the walker drawn by draw_walker (its feet at x, y) in its place
 // among the furniture.
 void interior_draw(const interior_t *in, const fart_t *a, const interior_art_t *art, uint16_t *px, int w, int h,

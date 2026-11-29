@@ -1,5 +1,6 @@
 #include "ui.h"
 #include <string.h>
+#include <math.h>
 #include "fh1_sdk.h"
 
 #define BG 0x10a5                    // the boxes' navy, mixed 3/4 over the scene
@@ -59,7 +60,7 @@ void ui_text_wave(const ui_t *u, int x, int y, const char *s, uint32_t rgb, uint
 static int key_token(const char *s, int *len)
 {
     static const struct { const char *t; int key; } tok[] = {
-        { "{A}", FH1_KEY_A }, { "{B}", FH1_KEY_B }, { "{X}", FH1_KEY_X }, { "{Y}", FH1_KEY_Y }, { "{S}", FH1_KEY_START },
+        { "{RED}", FH1_KEY_RED }, { "{YELLOW}", FH1_KEY_YELLOW }, { "{BLUE}", FH1_KEY_BLUE }, { "{GREEN}", FH1_KEY_GREEN }, { "{S}", FH1_KEY_START },
         { "{s}", FH1_KEY_SELECT }, { "{M}", FH1_KEY_MENU }, { "{LR}", FH1_HINT_LEFTRIGHT }, { "{UD}", FH1_HINT_UPDOWN },
     };
     for (size_t i = 0; i < sizeof(tok) / sizeof(tok[0]); i++) {
@@ -160,31 +161,77 @@ static void sound(int what) { if (ui_sound) ui_sound(what); }
 int ui_menu_key(ui_menu_t *m, int key)
 {
     if (!m->n) {
-        if (key == FH1_KEY_B) sound(UI_SND_BACK);
-        return key == FH1_KEY_B ? UI_BACK : UI_NONE;
+        if (key == FH1_KEY_YELLOW) sound(UI_SND_BACK);
+        return key == FH1_KEY_YELLOW ? UI_BACK : UI_NONE;
     }
     switch (key) {
     case FH1_KEY_UP: m->sel = (m->sel + m->n - 1) % m->n; sound(UI_SND_MOVE); return UI_NONE;
     case FH1_KEY_DOWN: m->sel = (m->sel + 1) % m->n; sound(UI_SND_MOVE); return UI_NONE;
-    case FH1_KEY_A:
+    case FH1_KEY_RED:
         sound((m->off & (1u << m->sel)) ? UI_SND_NO : UI_SND_OK);
         return (m->off & (1u << m->sel)) ? UI_NONE : m->sel;
-    case FH1_KEY_B: sound(UI_SND_BACK); return UI_BACK;
+    case FH1_KEY_YELLOW: sound(UI_SND_BACK); return UI_BACK;
     default: return UI_NONE;
     }
 }
 
 void ui_banner(const ui_t *u, const char *s, uint32_t rgb)
 {
-    const int bw = len8(s) * 2 + 24, bh = 30;
+    const int k = len8(s) * 2 + 24 <= u->w - 8 ? 2 : 1;       // a line too long for the screen: the small font
+    const int bw = len8(s) * k + 24, bh = k == 2 ? 30 : 22;
     const int x = (u->w - bw) / 2, y = u->h / 2 - 40;
     ui_box(u, x, y, bw, bh);
-    fh1_px_text(u->px, u->w, u->h, x + 13, y + 8, s, 0x000000, 2);
-    fh1_px_text(u->px, u->w, u->h, x + 12, y + 7, s, rgb, 2);
+    fh1_px_text(u->px, u->w, u->h, x + 13, y + 8, s, 0x000000, k);
+    fh1_px_text(u->px, u->w, u->h, x + 12, y + 7, s, rgb, k);
 }
 
 uint32_t ui_player_colour(int player)
 {
     static const uint32_t c[4] = { 0x4a8cff, 0xff5a50, 0x4cd86a, 0xffd23f };
     return c[(player % 4 + 4) % 4];
+}
+
+// ── A small round clock ──
+
+static int iround(float v) { return (int)floorf(v + 0.5f); }
+static float wrapf(float v, float m) { return v - m * floorf(v / m); }   // into 0..m (no fmodf in the SDK's library)
+
+static void clock_dot(const ui_t *u, int x, int y, uint16_t c)
+{
+    if (x >= 0 && y >= 0 && x < u->w && y < u->h) u->px[y * u->w + x] = c;
+}
+
+static void clock_hand(const ui_t *u, int cx, int cy, float turn, float len, uint16_t c, bool thick)
+{
+    const float a = turn * 6.2831853f, dx = sinf(a), dy = -cosf(a);
+    for (float k = 0; k <= len; k += 0.5f) {
+        const int x = cx + (int)iround(dx * k), y = cy + (int)iround(dy * k);
+        clock_dot(u, x, y, c);
+        if (thick) clock_dot(u, x + 1, y, c), clock_dot(u, x, y + 1, c);
+    }
+}
+
+void ui_clock(const ui_t *u, int cx, int cy, int r, float hours, int night)
+{
+    if (night < 0) night = 0;
+    if (night > 256) night = 256;
+    // The face: cream by day, navy by night, between the two at dusk and dawn; a rim, the hours' marks.
+    const int fr = 30 - 26 * night / 256, fg = 58 - 50 * night / 256, fb = 24 - 8 * night / 256;
+    const uint16_t face = (uint16_t)(fr << 11 | fg << 5 | fb), ink = night > 128 ? 0xce79 : 0x2945;
+    for (int y = -r; y <= r; y++)
+        for (int x = -r; x <= r; x++) {
+            const int d = x * x + y * y;
+            if (d > r * r) continue;
+            const int px = cx + x, py = cy + y;
+            if (px < 0 || py < 0 || px >= u->w || py >= u->h) continue;
+            u->px[py * u->w + px] = d > (r - 1) * (r - 1) ? EDGE : mix34(u->px[py * u->w + px], face);
+        }
+    for (int i = 0; i < 12; i++) {
+        const float a = i * 0.5235988f;
+        clock_dot(u, cx + (int)iround(sinf(a) * (r - 3)), cy - (int)iround(cosf(a) * (r - 3)), ink);
+    }
+    hours = wrapf(hours, 24.0f);
+    clock_hand(u, cx, cy, wrapf(hours, 12.0f) / 12.0f, r * 0.5f, ink, true);   // the hours
+    clock_hand(u, cx, cy, wrapf(hours, 1.0f), r * 0.78f, 0xf9a6, false);       // the minutes, in red
+    clock_dot(u, cx, cy, ink);
 }

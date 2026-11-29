@@ -194,6 +194,17 @@ void interior_draw(const interior_t *in, const fart_t *a, const interior_art_t *
     interior_draw_with(in, a, art, px, w, h, draw_walker, user, NULL, NULL, 0, NULL);
 }
 
+// The view: on the walker, kept on the floor when it fits.
+void interior_origin(const interior_t *in, int w, int h, int *ox, int *oy)
+{
+    const int fw = in->cols * IN_TILE, fh = in->rows * IN_TILE;
+    int x = fw <= w ? (w - fw) / 2 : w / 2 - (int)(in->x * IN_TILE);
+    int y = fh <= h ? (h - fh) / 2 : h / 2 - (int)(in->y * IN_TILE);
+    if (fw > w) x = x > 0 ? 0 : x < w - fw ? w - fw : x;
+    if (fh > h) y = y > 0 ? 0 : y < h - fh ? h - fh : y;
+    *ox = x, *oy = y;
+}
+
 void interior_draw_with(const interior_t *in, const fart_t *a, const interior_art_t *art, uint16_t *px, int w, int h,
                         void (*draw_walker)(uint16_t *px, int w, int h, int x, int y, void *user), void *user,
                         const float *wox, const float *woy, int nothers,
@@ -201,12 +212,8 @@ void interior_draw_with(const interior_t *in, const fart_t *a, const interior_ar
 {
     const uint16_t dark = 0x1082, line = 0x2124;
     for (int i = 0; i < w * h; i++) px[i] = dark;
-    // The view: on the walker, kept on the floor when it fits.
-    const int fw = in->cols * IN_TILE, fh = in->rows * IN_TILE;
-    int ox = fw <= w ? (w - fw) / 2 : w / 2 - (int)(in->x * IN_TILE);
-    int oy = fh <= h ? (h - fh) / 2 : h / 2 - (int)(in->y * IN_TILE);
-    if (fw > w) ox = ox > 0 ? 0 : ox < w - fw ? w - fw : ox;
-    if (fh > h) oy = oy > 0 ? 0 : oy < h - fh ? h - fh : oy;
+    int ox, oy;
+    interior_origin(in, w, h, &ox, &oy);
     // Floors, walls round, back walls (a wall's slice where its run starts), the door, windows, stairs.
     for (int y = 0; y < in->rows; y++)
         for (int x = 0; x < in->cols; x++) {

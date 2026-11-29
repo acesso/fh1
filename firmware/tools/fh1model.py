@@ -65,14 +65,21 @@ def _quad(a, b, c, d, mat):
     return [([a, b, c, d], mat)]
 
 
+def _side(mat, side):
+    """A part's material on one side: "mat" is one name, or one per side ({"N", "E", "S", "W", "top"}: N is -v, E +u,
+    S +v, W -u), so each side of a block or a roof can be coloured on its own."""
+    return mat.get(side, mat.get("top", "wall")) if isinstance(mat, dict) else mat
+
+
 def box_faces(p, mat):
     u0, v0, z0, u1, v1, z1 = p
     P = lambda u, v, z: (u, v, z)
-    return (_quad(P(u0, v0, z1), P(u1, v0, z1), P(u1, v1, z1), P(u0, v1, z1), mat) +      # top
-            _quad(P(u0, v1, z0), P(u1, v1, z0), P(u1, v1, z1), P(u0, v1, z1), mat) +      # +v side
-            _quad(P(u1, v0, z0), P(u1, v1, z0), P(u1, v1, z1), P(u1, v0, z1), mat) +      # +u side
-            _quad(P(u0, v0, z0), P(u1, v0, z0), P(u1, v0, z1), P(u0, v0, z1), mat) +      # -v side
-            _quad(P(u0, v0, z0), P(u0, v1, z0), P(u0, v1, z1), P(u0, v0, z1), mat))       # -u side
+    m = lambda side: _side(mat, side)
+    return (_quad(P(u0, v0, z1), P(u1, v0, z1), P(u1, v1, z1), P(u0, v1, z1), m("top")) +      # top
+            _quad(P(u0, v1, z0), P(u1, v1, z0), P(u1, v1, z1), P(u0, v1, z1), m("S")) +        # +v side
+            _quad(P(u1, v0, z0), P(u1, v1, z0), P(u1, v1, z1), P(u1, v0, z1), m("E")) +        # +u side
+            _quad(P(u0, v0, z0), P(u1, v0, z0), P(u1, v0, z1), P(u0, v0, z1), m("N")) +        # -v side
+            _quad(P(u0, v0, z0), P(u0, v1, z0), P(u0, v1, z1), P(u0, v0, z1), m("W")))         # -u side
 
 
 def gable_faces(p, ridge, over, mat, ends):
@@ -111,9 +118,10 @@ def hip_faces(p, over, mat):
     s0, s1 = (vm, vm) if hu >= hv else (v0 + k, v1 - k)
     A, B, C, D = (u0, v0, ze), (u1, v0, ze), (u1, v1, ze), (u0, v1, ze)
     R0, R1 = (r0, s0, z1), (r1, s1, z1)
+    m = lambda side: _side(mat, side)
     if hu >= hv:
-        return [([A, B, R1, R0], mat), ([D, C, R1, R0], mat), ([A, D, R0], mat), ([B, C, R1], mat)]
-    return [([A, D, R1, R0], mat), ([B, C, R1, R0], mat), ([A, B, R0], mat), ([D, C, R1], mat)]
+        return [([A, B, R1, R0], m("N")), ([D, C, R1, R0], m("S")), ([A, D, R0], m("W")), ([B, C, R1], m("E"))]
+    return [([A, D, R1, R0], m("W")), ([B, C, R1, R0], m("E")), ([A, B, R0], m("N")), ([D, C, R1], m("S"))]
 
 
 def cyl_faces(p, seg, mat):
@@ -487,23 +495,74 @@ def cell_parts(kind, along, clo, chi, s):
     return parts if kind == "u" else _transpose(parts)
 
 
+SIDES = "NESW"
+# A 2 x 2 building of four parents in any colours: each side (N, E, S, W on screen) its own walls and roof, wall<d>
+# and roof<d> (d: 0 N .. 3 W), drawn in reference colours of their own (_side_refs), swapped by the game for the
+# parent's that side stands for.
+SIDE_WALL = {k: f"wall{d}" for d, k in enumerate(SIDES)}
+SIDE_ROOF = {k: f"roof{d}" for d, k in enumerate(SIDES)}
+
+
 def big_house_parts(s, upper):
-    """A 2 x 2 house of one kind: taller walls under a hip roof; upper: a storey on its middle, roofed again."""
+    """A 2 x 2 house: taller walls under a hip roof, each side in its own colours; upper: a storey on its middle,
+    roofed again."""
     i, j = s["inset"], 2 - s["inset"]
     zw, zr = s["big_wall"], s["big_wall"] + s["big_rise"]
-    parts = [{"box": [i, i, 0, j, j, zw], "mat": "wall"},
-             {"hip": [i, i, j, j, zw, zr], "mat": "roof", "over": s["over"]},
+    parts = [{"box": [i, i, 0, j, j, zw], "mat": dict(SIDE_WALL, top="wall2")},
+             {"hip": [i, i, j, j, zw, zr], "mat": SIDE_ROOF, "over": s["over"]},
              {"panel": [1.5, j, 0, 11, 0.24], "face": "S", "mat": "door"},
              {"panel": [0.5, j, 6, 12, 0.14], "face": "S", "mat": "window"},
              {"panel": [j, 0.5, 6, 12, 0.14], "face": "E", "mat": "window"},
              {"panel": [j, 1.5, 6, 12, 0.14], "face": "E", "mat": "window"}]
     if upper:
         a, b, z0, z1 = 0.62, 1.38, zw + 6, zw + 6 + s["wall"] + 4
-        parts += [{"box": [a, a, z0, b, b, z1], "mat": "wall"},
-                  {"hip": [a, a, b, b, z1, z1 + 12], "mat": "roof", "over": s["over"]},
+        parts += [{"box": [a, a, z0, b, b, z1], "mat": dict(SIDE_WALL, top="wall2")},
+                  {"hip": [a, a, b, b, z1, z1 + 12], "mat": SIDE_ROOF, "over": s["over"]},
                   {"panel": [1.0, b, z1 - 11, z1 - 4, 0.12], "face": "S", "mat": "window"},
                   {"panel": [b, 1.0, z1 - 11, z1 - 4, 0.12], "face": "E", "mat": "window"}]
     return parts
+
+
+def tent_parts(face, s):
+    """A sleeping tent: a cloth roof standing on the ground (its ends cloth too), the opening on the end facing
+    `face` (0 N, 1 E, 2 S, 3 W on screen)."""
+    i, j, h, d = s.get("tent_inset", 0.14), 1 - s.get("tent_inset", 0.14), s.get("tent_h", 25), 0.012
+    o, oh = 0.17, 0.68 * h
+    if face in (0, 2):                                   # the ridge toward the viewer: ends N and S
+        parts = [{"gable": [i, i, j, j, 0, h], "ridge": "v", "over": 0, "mat": "roof", "ends": "roof"}]
+        vv = j + d if face == 2 else i - d
+        parts.append({"poly": [[0.5 - o, vv, 0], [0.5 + o, vv, 0], [0.5, vv, oh]], "mat": "door"})
+    else:
+        parts = [{"gable": [i, i, j, j, 0, h], "ridge": "u", "over": 0, "mat": "roof", "ends": "roof"}]
+        uu = j + d if face == 1 else i - d
+        parts.append({"poly": [[uu, 0.5 - o, 0], [uu, 0.5 + o, 0], [uu, 0.5, oh]], "mat": "door"})
+    return parts
+
+
+def big_tent_parts(s):
+    """Four tents in a square: a pavilion, low cloth walls under a pointed roof, each side the colour of a tent it
+    was made of, an open flap on every side (one walks in from anywhere)."""
+    i, j = 0.16, 1.84
+    zw, zr = s.get("btent_wall", 15), s.get("btent_wall", 15) + s.get("btent_rise", 30)
+    parts = [{"box": [i, i, 0, j, j, zw], "mat": dict(SIDE_ROOF, top="roof2")},
+             {"hip": [i, i, j, j, zw, zr], "mat": SIDE_ROOF, "over": 0.04},
+             {"cyl": [1, 1, 0.035, zr - 2, zr + 7], "seg": 8, "mat": "door"}]
+    for face, (u, v) in {"S": (1, j), "E": (j, 1), "N": (1, i), "W": (i, 1)}.items():
+        parts.append({"panel": [u, v, 0, zw - 2, 0.46], "face": face, "mat": "door"})
+    return parts
+
+
+def _side_refs(wall, roof):
+    """Four sets of reference colours, one per side, each its own RGB565 values (red or blue moved a step of 8)."""
+    def moved(h, dr, db):
+        r, g, b = rgb(h)
+        r = r + dr if r + dr <= 255 else r - dr
+        b = b + db if b + db <= 255 else b - db
+        return "#%02x%02x%02x" % (r, g, b)
+    out = []
+    for dr, db in ((0, 0), (8, 0), (0, 8), (8, 8)):
+        out.append(([moved(c, dr, db) for c in wall[:2]], [moved(c, dr, db) for c in roof[:2]]))
+    return out
 
 
 def keep_parts(s):
@@ -708,13 +767,19 @@ def building_set(spec):
     pixels). Names:
       c<kind><along><across lo><across hi>   a cell's piece (anchored at the cell's middle)
       d<S|E>, w<S|E>, chimney                a door, a window on the wall seen that way; a chimney
-      big<0|1>                               a 2 x 2 house (1: with its upper storey), at its front cell
+      big<0|1>                               a 2 x 2 house (1: with its upper storey), at its front cell, each side
+                                             in its own reference colours (pal.big: N, E, S, W, four pixels each)
+      tent<0..3>                             a sleeping tent, its opening toward N, E, S or W on screen
+      btent                                  four tents in a square: a pavilion, at its front cell, by sides as big
       keep                                   a castle's 2 x 2 keep, at its front cell
     and ic.house.<walls>.<roof> icons (26 pixels, in their colours) when spec has "icons"."""
     out = []
     base = {"door": spec["door"], "window": spec["window"], "stone": spec["stone"], "castle": spec["castle"],
             "floor": spec["castle"][2:] * 2}
     ref = dict(base, wall=spec["walls"]["o"], roof=spec["roofs"]["b"])
+    sides = _side_refs(spec["walls"]["o"], spec["roofs"]["b"])
+    for d, (wl, rf) in enumerate(sides):
+        ref[f"wall{d}"], ref[f"roof{d}"] = wl, rf
 
     def one(name, parts, front, cells=None):
         buf = render({"parts": parts}, cells)
@@ -741,6 +806,13 @@ def building_set(spec):
         one(name, [part], (0, 0))
     for upper in (0, 1):
         one(f"big{upper}", big_house_parts(spec, upper), (1, 1))
+    for face in range(4):
+        one(f"tent{face}", tent_parts(face, spec), (0, 0))
+    one("btent", big_tent_parts(spec), (1, 1))
+    out.append(("pal.big", Image.new("RGBA", (16, 1)), (0, 0)))      # the sides' reference colours, N E S W
+    for d, (wl, rf) in enumerate(sides):
+        for x, c in enumerate(wl + rf):
+            out[-1][1].putpixel((d * 4 + x, 0), rgb(c) + (255,))
     for wc, wall in spec["walls"].items():                # the palettes: four pixels each
         for rc, roof in spec["roofs"].items():
             out.append((f"pal.{wc}{rc}", Image.new("RGBA", (4, 1)), (0, 0)))
@@ -753,6 +825,13 @@ def building_set(spec):
         names = {"o": "wood", "w": "white", "b": "blue", "g": "green", "r": "red"}
         buf = render({"parts": cell_parts("u", 0, 0, 0, spec) + [
             {"panel": [j, 0.5, 0, 9, 0.19], "face": "E", "mat": "door"}]}, [(0, 0)])
+        tb = render({"parts": tent_parts(1, spec)})
+        for rc, roof in spec["roofs"].items():                # the tents, by their cloth
+            ti, _ = colour(tb, [dict(base, roof=roof)])
+            bx = ti.getchannel("A").getbbox()
+            t = 22 / max(bx[2] - bx[0], bx[3] - bx[1])
+            ti = ti.resize((max(1, round(ti.width * t)), max(1, round(ti.height * t))), Image.BOX)
+            out.append((f"ic.tent.{names[rc]}", ti, (ti.width / 2, ti.height / 2)))
         for wc, wall in spec["walls"].items():
             for rc, roof in spec["roofs"].items():
                 img, _ = colour(buf, [dict(base, wall=wall, roof=roof)])

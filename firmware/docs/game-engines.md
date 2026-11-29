@@ -165,9 +165,10 @@ it can change without flashing firmware, then moved into the firmware once its A
   face darker and narrower at its far side as it faces away). A frame counts at most 40 ms toward it, so the slow
   first frame of a new view does not cut it short.
 - **More art while needed (`engine/fart.c`):** `fart_extend` adds another pack's images and animations after a
-  pack's own (one at a time: Táticas' realm's creatures while its battle is on), found by name like the rest;
-  `fart_load` keeps room for them (`FART_MORE_IMG`, `FART_MORE_ANIM`), so pointers into the pack stay good.
-  `fart_shrink` drops them.
+  pack's own, instead of any added before (Táticas' realm's creatures while its battle is on), found by name like
+  the rest; `fart_extend_more` adds one beside those (up to `FART_PACKS`, 4: Táticas' island scene shows every
+  realm's creatures); `fart_load` keeps room for them all (`FART_MORE_IMG`, `FART_MORE_ANIM`), so pointers into the
+  pack stay good. `fart_shrink` drops them. `ui_banner` writes a line too long for the screen in the small letters.
 - **Flags (`engine/flag.c`):** `flag_load` (a pack's `flag.0..`, `flag.key`), `flag_frame` (the frame at a time,
   `FLAG_MS` each), `flag_draw` (its cloth in any two colours, through `fart_map`): a team's, a realm's, a tower's.
 - **Output:** one binary pack in the package's `assets/`, and preview sheets (PNG) to check by eye.
@@ -215,11 +216,11 @@ it can change without flashing firmware, then moved into the firmware once its A
   within a range and a climb limit; `ui.c`: translucent in-game windows, menus, bars, banners) on a 14 x 14
   island, with four heroes (the banado characters) against three wolves (Scrabling's critters: idle, run,
   bite, death).
-  - Choosing: the D-pad moves the cursor along the map's axes; X / Y jump to the next / previous hero that can
-    still act; A on a hero opens its menu; Start or Menu opens the battle menu (End turn, timings, Leave).
-  - The hero's menu: Move (the reachable cells in blue, then A where to go), Attack (the cells in range in red),
+  - Choosing: the D-pad moves the cursor along the map's axes; blue / green jump to the next / previous hero that can
+    still act; red on a hero opens its menu; Start or Menu opens the battle menu (End turn, timings, Leave).
+  - The hero's menu: Move (the reachable cells in blue, then red where to go), Attack (the cells in range in red),
     Magic and Items (a list with costs and counts, then a target), Equip (weapon and armour lists), Wait (the
-    D-pad turns the hero, A ends its turn). A hero that moved and acted goes straight to Wait. The panel at the
+    D-pad turns the hero, red ends its turn). A hero that moved and acted goes straight to Wait. The panel at the
     bottom shows the unit under the cursor: name, HP and MP bars, weapon and armour.
   - Enemy turn: each wolf walks toward the nearest hero and bites one next to it.
 - **Measured on the FH1** (320 x 240): the static layer (448 x 296) is drawn in 17 ms; a frame takes 7–8 ms
@@ -391,7 +392,7 @@ it can change without flashing firmware, then moved into the firmware once its A
     A director (`ST_SHOW`, `show_update`) steps through each hero (walk in, every skill, a hit that kneels it, an
     Elixir from its neighbour, two hops, walk back) once all actions, effects and walks are done; creatures take
     the looks of a hit but no damage, Elixirs are free. The title watches for the Konami code (`konami`), whose
-    closing A is kept from the menu. Tests: the `show` group (entered by the code). The mage casts every spell at
+    closing red is kept from the menu. Tests: the `show` group (entered by the code). The mage casts every spell at
     tier 1, then 2, then 3; a 0.9 s breath between skills.
   - **The cutaway:** where scenery in front of a unit is drawn again over it, the unit's box is kept first (the
     unit, its weapon, the ground round it) and given back through the cover: every other pixel inside an ellipse

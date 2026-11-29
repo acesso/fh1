@@ -81,6 +81,12 @@ bool fart_load(fart_t *a, const char *path)
 bool fart_extend(fart_t *a, const char *path)
 {
     fart_shrink(a);
+    return fart_extend_more(a, path);
+}
+
+bool fart_extend_more(fart_t *a, const char *path)
+{
+    if (a->nmore >= FART_PACKS) return false;
     FILE *f = fopen(path, "rb");
     if (!f) return false;
     fseek(f, 0, SEEK_END);
@@ -91,7 +97,8 @@ bool fart_extend(fart_t *a, const char *path)
     fclose(f);
     const int ver = ok ? rd16(d + 4) : 0;
     const int ni = ok ? rd16(d + 6) : 0, na = ok ? rd16(d + 8) : 0;
-    if (!ok || memcmp(d, "FART", 4) != 0 || (ver != 2 && ver != 3) || ni > FART_MORE_IMG || na > FART_MORE_ANIM) {
+    if (!ok || memcmp(d, "FART", 4) != 0 || (ver != 2 && ver != 3) || a->nimg - a->own_img + ni > FART_MORE_IMG ||
+        a->nanim - a->own_anim + na > FART_MORE_ANIM) {
         free(d);
         return false;
     }
@@ -109,8 +116,8 @@ bool fart_extend(fart_t *a, const char *path)
         return false;
     }
     parse(a, d, ver, a->nimg, a->nanim, ni, na, idx);
-    a->more = d;
-    a->more_idx = idx;
+    a->more[a->nmore] = d;
+    a->more_idx[a->nmore++] = idx;
     a->nimg += ni;
     a->nanim += na;
     return true;
@@ -118,22 +125,24 @@ bool fart_extend(fart_t *a, const char *path)
 
 void fart_shrink(fart_t *a)
 {
-    if (!a->more) return;
+    if (!a->nmore) return;
     for (int i = a->own_img; a->orig && i < a->nimg; i++) a->orig[i] = NULL;   // (their copies stay in the pool)
     memset(a->img + a->own_img, 0, (size_t)(a->nimg - a->own_img) * sizeof(fart_img_t));
     memset(a->anim + a->own_anim, 0, (size_t)(a->nanim - a->own_anim) * sizeof(fart_anim_t));
     a->nimg = a->own_img;
     a->nanim = a->own_anim;
-    free(a->more);
-    free(a->more_idx);
-    a->more = NULL;
-    a->more_idx = NULL;
+    for (int k = 0; k < a->nmore; k++) {
+        free(a->more[k]);
+        free(a->more_idx[k]);
+        a->more[k] = NULL;
+        a->more_idx[k] = NULL;
+    }
+    a->nmore = 0;
 }
 
 void fart_free(fart_t *a)
 {
-    free(a->more);
-    free(a->more_idx);
+    fart_shrink(a);
     while (a->pool) {
         uint8_t *next = *(uint8_t **)a->pool;
         free(a->pool);

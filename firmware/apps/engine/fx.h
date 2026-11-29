@@ -45,6 +45,11 @@ void fx_aura(float x, float y, float r, uint16_t c1, uint16_t c2, int kind);
 int fx_light(float x, float y, int r, uint16_t c, int strength, bool flicker);
 void fx_light_move(int id, float x, float y);
 void fx_light_off(int id);
+// The same glow drawn now, at (x, y) on screen (for many lights at once: a town's windows at night), flickering as a
+// flame's when flicker_seed is not 0 (each seed its own flicker).
+void fx_glow_draw(uint16_t *px, int w, int h, int x, int y, int r, uint16_t c, int strength, uint32_t flicker_seed);
+// Night over a frame: darker and bluer by level (0 none .. 256 full night: half the light left, never dark).
+void fx_night(uint16_t *px, int w, int h, int level);
 
 // The whole screen, for strong moments (a high spell, a boss landing): a flash to the negative that fades back, a
 // wave running through the rows (heat, water), a shake (the camera's: fx_screen_offset, added to it while drawing).
