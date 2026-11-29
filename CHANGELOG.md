@@ -2,6 +2,43 @@
 
 Releases of the FH1 firmware and its apps, newest first. Each is a tag (`vX.Y.Z`) on `main`.
 
+## 0.11.0 (2026-11-29)
+
+Rumble on the players' controllers (SDK 0.13); Táticas da Ilha's creatures never met, worn gear in the shop and
+damage shown as its base; the RPG sounds back at full rate on units with an SD card.
+
+### SDK 0.13
+
+- **Rumble:** `fh1_pad_rumble` drives a player's controller's two motors (through its bridge: DualSense, DualShock 4,
+  Xbox, Switch Pro); the engine's `fx_rumble`, and every screen shake rumbles by its strength.
+
+### Táticas da Ilha 0.16.0
+
+- **Creatures never met** show as "??????" ahead (their colours and levels kept) until the party meets them; the
+  creatures the shadow calls in the island scene are not counted.
+- **The shop:** worn gear in the sell list ("em uso"), Desequipar to take it off a hero; owned counts bag and worn.
+- **A battle not won yet** lists its first wave only: the second stays a surprise. A hero whose weapon is taken off
+  fights bare-handed ("Sem arma") with their own damage.
+- **Damage shown as its base** (the lowest of a roll) on the target's card, the lists, the shop and the attributes.
+- **Rumble** on shakes, blows landing (harder at the top of the roll), heroes hit and falling.
+
+### Other packages
+
+- Duelo 0.4.2: rumble on hits, blocks and parries. Construção Legal 0.11.1: SDK 0.13 (the engine's rumble).
+
+### Sounds
+
+- **rpg-sfx 3 in two builds:** `rpg-sfx_3.fpk` at 44.1 kHz (4.7 MB) for a unit with an SD card, and
+  `rpg-sfx_3-22k.fpk` at 22.05 kHz (2.3 MB) for one without (the simulator's). Táticas keeps a battle's sounds at
+  half rate in memory from the full-rate bank.
+- Tools: `fh1sfx.py --rate`, `fpk.py pack --version`, a sound recipe's `"variants"` packed by `build-packages.sh`.
+
+### Repository
+
+- The downloaded asset archives and sheets stay out of the repository (only the extracted packs and pools).
+- Hardware: the bench-test checklist, the buck-boost's power-save pad measured, the charger's protected output and
+  its charge current.
+
 ## 0.10.0 (2026-11-28)
 
 The first FH1 board runs (the first hardware milestone); sleep and switching off; the button lights in the games
