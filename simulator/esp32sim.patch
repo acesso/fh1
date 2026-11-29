@@ -283,10 +283,10 @@ index 00000000..2d35ec1e
 +//! the amplifier enable, the radio's lines, L on GPB5 and R on GPB6), an ES8311 codec (0x18) and a PCF8563
 +//! clock (0x51); I2S to the codec on BCK 16, WS 10, DOUT 14; the stick on ADC GPIO2 (X) and GPIO4 (Y); Menu
 +//! on GPIO0.
-+//! Not modelled: the micro-SD slot (SDMMC), the E28 radio (SPI3), the IMU, the L and R buttons.
-+//! Keys (`press` from the UI, `press NAME` in scripts): a, b, x, y, start, select on MCP #1 GPA0-5, menu on GPIO0.
++//! Not modelled: the micro-SD slot (SDMMC), the E28 radio (SPI3), the IMU, the L1 and R1 buttons.
++//! Keys (`press` from the UI, `press NAME` in scripts): red, yellow, blue, green, start, select on MCP #1 GPA0-5, menu on GPIO0.
 +//! The stick is two ADC voltages (`adc 2 V`, `adc 4 V`; 1.65 V centred, low = left / up). `lights()` gives the
-+//! A, B, X, Y LEDs in the buttons' colours.
++//! red, yellow, blue and green buttons' LEDs in their colours.
 +use esp_soc::board::BoardModel;
 +use esp_soc::devices::DcsPanel;
 +use std::sync::{Arc, Mutex};
@@ -299,8 +299,8 @@ index 00000000..2d35ec1e
 +pub const LCD_W: usize = 320;
 +pub const LCD_H: usize = 240;
 +/// The face buttons in MCP #1 GPA0-5 order.
-+pub const KEYS: [&str; 6] = ["a", "b", "x", "y", "start", "select"];
-+/// The A, B, X, Y buttons' colours (their LEDs on MCP #1 GPB0-3).
++pub const KEYS: [&str; 6] = ["red", "yellow", "blue", "green", "start", "select"];
++/// The red, yellow, blue and green buttons' colours (their LEDs on MCP #1 GPB0-3).
 +pub const LIGHT_RGB: [[u8; 3]; 4] = [[0xe5, 0x30, 0x2c], [0xf4, 0xc2, 0x1f], [0x2f, 0x6f, 0xe8], [0x2f, 0xb3, 0x6a]];
 +
 +/// An MCP23017's registers (IOCON.BANK = 0: A and B interleaved) and the levels outside drives on its
@@ -368,7 +368,7 @@ index 00000000..2d35ec1e
 +        out
 +    }
 +
-+    /// The face buttons' LEDs (A, B, X, Y): on where MCP #1's GPB0-3 are outputs driven low.
++    /// The face buttons' LEDs (red, yellow, blue, green): on where MCP #1's GPB0-3 are outputs driven low.
 +    pub fn leds(&self) -> [bool; 4] {
 +        let s = self.mcp[0].lock().unwrap();
 +        let mut on = [false; 4];
@@ -418,7 +418,7 @@ index 00000000..2d35ec1e
 +        let p = &self.panel;
 +        let leds = self.leds();
 +        let (m1, m2) = (self.mcp[0].lock().unwrap(), self.mcp[1].lock().unwrap());
-+        format!("[emu] fh1: {} RAMWR, {} pixels, madctl={:#x} colmod={:#x} inverted={} on={}; MCP #1 {} writes (IODIR {:02x}{:02x}, OLAT {:02x}{:02x}), LEDs A B X Y {:?}; MCP #2 {} writes (OLAT {:02x}{:02x}); gpio events {}",
++        format!("[emu] fh1: {} RAMWR, {} pixels, madctl={:#x} colmod={:#x} inverted={} on={}; MCP #1 {} writes (IODIR {:02x}{:02x}, OLAT {:02x}{:02x}), LEDs red yellow blue green {:?}; MCP #2 {} writes (OLAT {:02x}{:02x}); gpio events {}",
 +                p.frames, p.pixels_written, p.madctl, p.colmod, p.inverted, p.on, m1.writes, m1.regs[1], m1.regs[0], m1.regs[0x15], m1.regs[0x14],
 +                leds, m2.writes, m2.regs[0x15], m2.regs[0x14], self.gpio_events)
 +    }

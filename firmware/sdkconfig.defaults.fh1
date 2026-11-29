@@ -1,3 +1,6 @@
 # The FH1 itself (components/fh1_board/fh1.c), on top of sdkconfig.defaults:
 #   idf.py -B build-fh1 -D SDKCONFIG=build-fh1/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.fh1" build
 CONFIG_FH1_BOARD_FH1=y
+# Console on the S3's own USB port: UART0's pins, GPIO43 and 44, carry the micro-SD's D1 and D3
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

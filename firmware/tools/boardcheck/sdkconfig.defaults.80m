@@ -1,0 +1,4 @@
+# The baseline to compare against: flash and PSRAM at 80 MHz, the ESP-IDF defaults' speed (no high-performance mode)
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_SPI_FLASH_HPM_ENA=n
+CONFIG_SPIRAM_SPEED_80M=y

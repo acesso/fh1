@@ -71,4 +71,4 @@ status: dimensions read off the drawing, not measured yet
 - **Interface:** SPI2 (MOSI, SCK, CS, DC) + RST on a GPIO, plus backlight PWM through a small N-MOSFET. See `architecture.md`.
 - **Emulator scaling:** Game Boy Color at 1.5× is 240 × 216, which fits the 320 × 240 landscape panel with bars on the sides.
 - **Build stages:** socketed during development, about a 12 mm stack. Soldered in the final build, about 5 mm.
-- **Header on the board:** 9 pins on back column 0, rows 4–12 (front column 29). In landscape with the header on the right (front view), pin 1 (GND) is at the top, so SDA-O (unconnected) is at row 12.
+- **Header on the board:** 9 pins on back column 1, rows 4–12 (front column 30). In landscape with the header on the right (front view), pin 1 (GND) is at the top, so SDA-O (unconnected) is at row 12.

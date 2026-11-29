@@ -565,6 +565,12 @@ static void i2c_init_and_scan(void)
     ESP_LOGI(TAG, "I2C scan (SDA %d, SCL %d):%s", PIN_TP_SDA, PIN_TP_SCL, found[0] ? found : " nothing");
 }
 
+bool fh1_board_command(const char *line) { return false; }
+bool fh1_board_battery(fh1_board_battery_t *b) { return false; }
+uint32_t fh1_board_lights_available(void) { return 0; }
+void fh1_board_lights(int32_t on) {}
+void fh1_board_time_synced(void) {}
+
 static esp_err_t gt911_probe(fh1_device_t *d)
 {
     if (!s_i2c) return ESP_ERR_INVALID_STATE;
@@ -647,7 +653,7 @@ static fh1_device_t s_sd = { .id = "sd0", .cls = "storage.sd", .caps = FH1_CAP_S
                              .cfg = &s_sd_cfg, .default_on = true, .ma = 30 };
 
 // A PCM5102A on the H1 header (GPIO1 BCK, GPIO2 LCK, GPIO40 DIN): off until the user enables it.
-static const fh1_pcm5102a_cfg_t s_pcm_cfg = { .bck = 1, .ws = 2, .dout = 40 };
+static const fh1_pcm5102a_cfg_t s_pcm_cfg = { .bck = 1, .ws = 2, .dout = 40, .mck = -1, .din = -1 };
 static fh1_device_t s_audio = { .id = "audio0", .cls = "audio.out", .caps = FH1_CAP_AUDIO_OUT,
                                 .drv = &fh1_pcm5102a_driver, .cfg = &s_pcm_cfg, .default_on = false, .ma = 10 };
 
@@ -671,3 +677,8 @@ esp_err_t fh1_board_init(void)
     fh1_dev_register(&s_audio);
     return err;
 }
+
+// No resting or soft off on this board (no battery; its touch panel is not a wake source here).
+bool fh1_board_can_rest(void) { return false; }
+bool fh1_board_rest(uint32_t timeout_ms) { return false; }
+bool fh1_board_power_off(void) { return false; }

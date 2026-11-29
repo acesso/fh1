@@ -1,0 +1,4 @@
+sdkconfig
+sdkconfig.old
+boardcheck*.log
+dependencies.lock

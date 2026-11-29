@@ -18,7 +18,7 @@
 </script>
 <style>
   :root {
-    --a: #e5302c; --b: #f4c21f; --x: #2f6fe8; --y: #2fb36a;
+    --red: #e5302c; --yellow: #f4c21f; --blue: #2f6fe8; --green: #2fb36a;
     --lcd-bg: #88c070; --lcd-ink: #081820; --lcd-hi: #e0f8d0; --lcd-mid: #346856;
   }
   :root, :root[data-theme="dark"] {
@@ -45,7 +45,7 @@
   header.bar { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(10px); background: color-mix(in srgb, var(--bg) 80%, transparent); border-bottom: 1px solid var(--line); }
   header.bar .wrap { display: flex; align-items: center; gap: 12px; height: 58px; }
   .logo { font-size: 14px; text-decoration: none; display: flex; gap: 2px; }
-  .logo span:nth-child(1) { color: var(--a); } .logo span:nth-child(2) { color: var(--b); } .logo span:nth-child(3) { color: var(--x); }
+  .logo span:nth-child(1) { color: var(--red); } .logo span:nth-child(2) { color: var(--yellow); } .logo span:nth-child(3) { color: var(--blue); }
   nav { margin-left: auto; display: flex; gap: 6px; align-items: center; }
   nav a.l { text-decoration: none; color: var(--muted); font-weight: 600; font-size: 14px; padding: 6px 8px; border-radius: 8px; }
   nav a.l:hover { color: var(--ink); background: var(--bg2); }
@@ -58,16 +58,16 @@
   @media (max-width: 880px) { .hero .wrap { grid-template-columns: 1fr; } }
   .title { font-size: clamp(54px, 11vw, 112px); line-height: 1; margin: 0; display: flex; }
   .title span { display: inline-block; animation: hop 2.4s ease-in-out infinite; text-shadow: 6px 6px 0 rgba(0,0,0,.25); }
-  .title span:nth-child(1) { color: var(--a); } .title span:nth-child(2) { color: var(--b); animation-delay: .15s; } .title span:nth-child(3) { color: var(--x); animation-delay: .3s; }
+  .title span:nth-child(1) { color: var(--red); } .title span:nth-child(2) { color: var(--yellow); animation-delay: .15s; } .title span:nth-child(3) { color: var(--blue); animation-delay: .3s; }
   @keyframes hop { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-14px); } }
-  .sub { font-size: 15px; color: var(--y); margin: 18px 0 6px; }
+  .sub { font-size: 15px; color: var(--green); margin: 18px 0 6px; }
   .note { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
   .lead { font-size: 20px; margin: 0 0 14px; }
   .cta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
   .btn { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 800; padding: 14px 20px; border-radius: 14px; border: 0; cursor: pointer; font-size: 16px;
          box-shadow: inset 0 -5px 0 rgba(0,0,0,.25); transition: transform .08s; }
   .btn:active { transform: translateY(3px); box-shadow: inset 0 -2px 0 rgba(0,0,0,.25); }
-  .btn.go { background: var(--y); color: #06210f; }
+  .btn.go { background: var(--green); color: #06210f; }
   .btn.alt { background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: inset 0 -4px 0 var(--line); }
 
   /* the toy: the FH1 to scale (fh1-device.css), its antenna up */
@@ -94,10 +94,10 @@
   .view3d iframe { display: block; width: 100%; aspect-ratio: 1 / 1; border: 0; border-radius: 18px; background: #15171a; box-shadow: 0 20px 40px rgba(0,0,0,.3); }
   .view3d p { margin: 8px 0 0; color: var(--muted); font-size: 13px; text-align: center; }
   .story p { margin: 0 0 14px; }
-  .quote { font-size: 20px; font-weight: 600; border-left: 6px solid var(--b); padding: 4px 0 4px 16px; margin: 18px 0; }
+  .quote { font-size: 20px; font-weight: 600; border-left: 6px solid var(--yellow); padding: 4px 0 4px 16px; margin: 18px 0; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; transition: transform .15s, border-color .15s; }
-  .card:hover { transform: translateY(-4px) rotate(-.4deg); border-color: var(--c, var(--x)); }
+  .card:hover { transform: translateY(-4px) rotate(-.4deg); border-color: var(--c, var(--blue)); }
   .card .ic { font-size: 28px; line-height: 1; margin-bottom: 10px; }
   .card h3 { margin: 0 0 6px; font-size: 17px; }
   .card p { margin: 0; color: var(--muted); font-size: 15px; }
@@ -165,10 +165,10 @@
           <span id="type"></span><span class="caret"></span>
         </div>
         <div class="r stickmod"><div class="housing"><div class="cap" id="stick"></div></div></div>
-        <button class="c key" data-k="X" style="--px:60.32;--py:63.81;--c:var(--x)"><span class="cap">X</span></button>
-        <button class="c key" data-k="Y" style="--px:47.62;--py:76.51;--c:var(--y)"><span class="cap">Y</span></button>
-        <button class="c key" data-k="A" style="--px:73.02;--py:76.51;--c:var(--a)"><span class="cap">A</span></button>
-        <button class="c key" data-k="B" style="--px:60.32;--py:89.21;--c:var(--b)"><span class="cap">B</span></button>
+        <button class="c key" data-k="blue" style="--px:60.32;--py:63.81;--c:var(--blue)"><span class="cap"></span></button>
+        <button class="c key" data-k="green" style="--px:47.62;--py:76.51;--c:var(--green)"><span class="cap"></span></button>
+        <button class="c key" data-k="red" style="--px:73.02;--py:76.51;--c:var(--red)"><span class="cap"></span></button>
+        <button class="c key" data-k="yellow" style="--px:60.32;--py:89.21;--c:var(--yellow)"><span class="cap"></span></button>
         <span class="c tact" style="--px:18.41;--py:94.29"></span><span class="silk" style="--px:18.41;--py:99.4">SELECT</span>
         <span class="c tact" style="--px:31.11;--py:94.29"></span><span class="silk" style="--px:31.11;--py:99.4">START</span>
         <span class="c tact small" style="--px:40;--py:61.27"></span><span class="silk" style="--px:40;--py:65.4">MENU</span>
@@ -180,7 +180,7 @@
 
 <section id="historia" class="alt"><div class="wrap story">
   <div>
-    <h2 class="pixel"><span class="dot" style="background:var(--a)"></span><span lang="pt">A história</span><span lang="en">The story</span></h2>
+    <h2 class="pixel"><span class="dot" style="background:var(--red)"></span><span lang="pt">A história</span><span lang="en">The story</span></h2>
     <p lang="pt">O FH1 nasceu de uma vontade simples: ter um projeto DIY para fazer junto com meus filhos e ensinar a eles como transformar sonhos em realidade.</p>
     <p lang="en">FH1 started from a simple wish: a DIY project to build together with my sons, and to teach them how to turn their dreams into reality.</p>
     <p class="quote" lang="pt">Um aparelho portátil que opera maravilhas, leva a imaginação ao limite: um projeto colaborativo com possibilidades infinitas.</p>
@@ -195,14 +195,14 @@
 </div></section>
 
 <section id="aparelho"><div class="wrap">
-  <h2 class="pixel"><span class="dot" style="background:var(--b)"></span><span lang="pt">O aparelho</span><span lang="en">The device</span></h2>
+  <h2 class="pixel"><span class="dot" style="background:var(--yellow)"></span><span lang="pt">O aparelho</span><span lang="en">The device</span></h2>
   <div class="grid">
-    <div class="card" style="--c:var(--a)"><div class="ic">🧠</div><h3>ESP32-S3</h3><p lang="pt">Dois núcleos a 240 MHz, 8 MB de PSRAM, Wi-Fi e Bluetooth.</p><p lang="en">Two cores at 240 MHz, 8 MB PSRAM, Wi-Fi and Bluetooth.</p></div>
-    <div class="card" style="--c:var(--b)"><div class="ic">🖥️</div><h3 lang="pt">Tela colorida</h3><h3 lang="en">Colour screen</h3><p lang="pt">IPS de 2,8", 320 × 240, rápida para Game Boy Color a 60 fps.</p><p lang="en">2.8" IPS, 320 × 240, fast enough for Game Boy Color at 60 fps.</p></div>
-    <div class="card" style="--c:var(--x)"><div class="ic">🕹️</div><h3 lang="pt">Controles</h3><h3 lang="en">Controls</h3><p lang="pt">Thumbstick e botões A, B, X, Y iluminados, mais Start, Select e Menu.</p><p lang="en">A thumbstick and lit A, B, X, Y buttons, plus Start, Select and Menu.</p></div>
-    <div class="card" style="--c:var(--y)"><div class="ic">🔊</div><h3 lang="pt">Som</h3><h3 lang="en">Sound</h3><p lang="pt">Alto-falante e microfone; um mixer de efeitos para os jogos.</p><p lang="en">A speaker and a microphone; a sound-effect mixer for the games.</p></div>
-    <div class="card" style="--c:var(--a)"><div class="ic">🔋</div><h3 lang="pt">Bateria</h3><h3 lang="en">Battery</h3><p lang="pt">Uma célula 18650: horas de jogo, dias em espera.</p><p lang="en">One 18650 cell: hours of play, days of standby.</p></div>
-    <div class="card wide" style="--c:var(--b)"><div class="ic">📡</div><h3 lang="pt">Conectividade</h3><h3 lang="en">Connectivity</h3>
+    <div class="card" style="--c:var(--red)"><div class="ic">🧠</div><h3>ESP32-S3</h3><p lang="pt">Dois núcleos a 240 MHz, 8 MB de PSRAM, Wi-Fi e Bluetooth.</p><p lang="en">Two cores at 240 MHz, 8 MB PSRAM, Wi-Fi and Bluetooth.</p></div>
+    <div class="card" style="--c:var(--yellow)"><div class="ic">🖥️</div><h3 lang="pt">Tela colorida</h3><h3 lang="en">Colour screen</h3><p lang="pt">IPS de 2,8", 320 × 240, rápida para Game Boy Color a 60 fps.</p><p lang="en">2.8" IPS, 320 × 240, fast enough for Game Boy Color at 60 fps.</p></div>
+    <div class="card" style="--c:var(--blue)"><div class="ic">🕹️</div><h3 lang="pt">Controles</h3><h3 lang="en">Controls</h3><p lang="pt">Thumbstick e quatro botões coloridos iluminados, mais Start, Select e Menu.</p><p lang="en">A thumbstick and four lit colour buttons, plus Start, Select and Menu.</p></div>
+    <div class="card" style="--c:var(--green)"><div class="ic">🔊</div><h3 lang="pt">Som</h3><h3 lang="en">Sound</h3><p lang="pt">Alto-falante e microfone; um mixer de efeitos para os jogos.</p><p lang="en">A speaker and a microphone; a sound-effect mixer for the games.</p></div>
+    <div class="card" style="--c:var(--red)"><div class="ic">🔋</div><h3 lang="pt">Bateria</h3><h3 lang="en">Battery</h3><p lang="pt">Uma célula 18650: horas de jogo, dias em espera.</p><p lang="en">One 18650 cell: hours of play, days of standby.</p></div>
+    <div class="card wide" style="--c:var(--yellow)"><div class="ic">📡</div><h3 lang="pt">Conectividade</h3><h3 lang="en">Connectivity</h3>
       <ul class="conn" lang="pt"><li><b>Wi-Fi</b>: console de desenvolvimento, atualizações pelo ar, pontes na rede</li><li><b>Bluetooth LE</b>: controles Bluetooth pela ponte</li><li><b>LoRa 2,4 GHz</b>: mensagens e multijogador entre aparelhos FH</li></ul>
       <ul class="conn" lang="en"><li><b>Wi-Fi</b>: the dev console, over-the-air updates, bridges on the network</li><li><b>Bluetooth LE</b>: Bluetooth controllers through the bridge</li><li><b>2.4 GHz LoRa</b>: messages and multiplayer between FH devices</li></ul></div>
   </div>
@@ -214,7 +214,7 @@
 
 <section id="simulador" class="alt"><div class="wrap sim">
   <div>
-    <h2 class="pixel"><span class="dot" style="background:var(--x)"></span><span lang="pt">O simulador</span><span lang="en">The simulator</span></h2>
+    <h2 class="pixel"><span class="dot" style="background:var(--blue)"></span><span lang="pt">O simulador</span><span lang="en">The simulator</span></h2>
     <p lang="pt">Este não é um FH1 de mentira: é o <b>firmware de verdade</b>, o mesmo binário que vai no aparelho, rodando num ESP32-S3 emulado dentro do seu navegador (WebAssembly). A tela, os botões com suas luzes, o direcional e o som são modelados como no hardware do FH1.</p>
     <p lang="en">This is not a pretend FH1: it is the <b>real firmware</b>, the same binary that goes on the device, running on an emulated ESP32-S3 inside your browser (WebAssembly). The screen, the buttons and their lights, the thumbstick and the sound are modelled on the FH1's hardware.</p>
     <p lang="pt">Ainda é mais lento que o aparelho, e Wi-Fi e cartão SD ficam de fora por enquanto. Serve para testar, depurar e criar antes de soldar.</p>
@@ -225,8 +225,8 @@
     <h3 lang="pt">Teclas</h3><h3 lang="en">Keys</h3>
     <table class="keys">
       <tr><td><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td lang="pt">direcional</td><td lang="en">thumbstick</td></tr>
-      <tr><td><kbd>J</kbd> <kbd>K</kbd></td><td>A · B</td></tr>
-      <tr><td><kbd>U</kbd> <kbd>I</kbd></td><td>X · Y</td></tr>
+      <tr><td><kbd>L</kbd> <kbd>K</kbd></td><td lang="pt">vermelho · amarelo</td><td lang="en">red · yellow</td></tr>
+      <tr><td><kbd>I</kbd> <kbd>J</kbd></td><td lang="pt">azul · verde</td><td lang="en">blue · green</td></tr>
       <tr><td><kbd>Enter</kbd> <kbd>␣</kbd></td><td>Start · Select</td></tr>
       <tr><td><kbd>M</kbd> <kbd>Esc</kbd></td><td>Menu</td></tr>
     </table>
@@ -234,13 +234,13 @@
 </div></section>
 
 <section id="feedback"><div class="wrap">
-  <h2 class="pixel"><span class="dot" style="background:var(--y)"></span>Feedback</h2>
+  <h2 class="pixel"><span class="dot" style="background:var(--green)"></span>Feedback</h2>
   <p lang="pt">Achou um bug, teve uma ideia ou quer só dizer oi? Abra uma issue no GitHub:</p>
   <p lang="en">Found a bug, had an idea, or just want to say hi? Open an issue on GitHub:</p>
   <div class="fb">
-    <a href="https://github.com/acesso/fh1/issues/new?template=bug.yml"><div class="card" style="--c:var(--a)"><div class="ic">🐞</div><h3>Bug</h3><p lang="pt">Algo não funcionou como devia.</p><p lang="en">Something did not work as it should.</p></div></a>
-    <a href="https://github.com/acesso/fh1/issues/new?template=sugestao.yml"><div class="card" style="--c:var(--b)"><div class="ic">💡</div><h3 lang="pt">Sugestão</h3><h3 lang="en">Suggestion</h3><p lang="pt">Uma ideia para o FH1, um jogo, um app.</p><p lang="en">An idea for the FH1, a game, an app.</p></div></a>
-    <a href="https://github.com/acesso/fh1/issues/new?template=outro.yml"><div class="card" style="--c:var(--x)"><div class="ic">💬</div><h3 lang="pt">Outro</h3><h3 lang="en">Other</h3><p lang="pt">Perguntas, comentários, qualquer coisa.</p><p lang="en">Questions, comments, anything else.</p></div></a>
+    <a href="https://github.com/acesso/fh1/issues/new?template=bug.yml"><div class="card" style="--c:var(--red)"><div class="ic">🐞</div><h3>Bug</h3><p lang="pt">Algo não funcionou como devia.</p><p lang="en">Something did not work as it should.</p></div></a>
+    <a href="https://github.com/acesso/fh1/issues/new?template=sugestao.yml"><div class="card" style="--c:var(--yellow)"><div class="ic">💡</div><h3 lang="pt">Sugestão</h3><h3 lang="en">Suggestion</h3><p lang="pt">Uma ideia para o FH1, um jogo, um app.</p><p lang="en">An idea for the FH1, a game, an app.</p></div></a>
+    <a href="https://github.com/acesso/fh1/issues/new?template=outro.yml"><div class="card" style="--c:var(--blue)"><div class="ic">💬</div><h3 lang="pt">Outro</h3><h3 lang="en">Other</h3><p lang="pt">Perguntas, comentários, qualquer coisa.</p><p lang="en">Questions, comments, anything else.</p></div></a>
   </div>
 </div></section>
 </main>
@@ -298,7 +298,7 @@
 
   // the buttons light up, beep and throw pixels, like the FH1's lit buttons
   let ac = null;
-  const notes = { A: 659.3, B: 523.3, X: 784, Y: 587.3 };
+  const notes = { red: 659.3, yellow: 523.3, blue: 784, green: 587.3 };
   function beep(f) {
     try {
       ac = ac || new (window.AudioContext || window.webkitAudioContext)();
@@ -307,7 +307,7 @@
       o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.2);
     } catch (e) {}
   }
-  const colours = { A: '#e5302c', B: '#f4c21f', X: '#2f6fe8', Y: '#2fb36a' };
+  const colours = { red: '#e5302c', yellow: '#f4c21f', blue: '#2f6fe8', green: '#2fb36a' };
   function confetti(el, c) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const r = el.getBoundingClientRect();
@@ -324,7 +324,7 @@
     beep(notes[k]); confetti(el, colours[k]);
   }
   document.querySelectorAll('.key').forEach((el) => el.addEventListener('pointerdown', () => press(el.dataset.k)));
-  const keyMap = { i: 'X', j: 'Y', l: 'A', k: 'B' };          // the face buttons' diamond on I J K L
+  const keyMap = { i: 'blue', j: 'green', l: 'red', k: 'yellow' };          // the face buttons' diamond on I J K L
   const stick = document.getElementById('stick');
   const dirs = { w: [0, -8], a: [-8, 0], s: [0, 8], d: [8, 0] };
   addEventListener('keydown', (e) => {

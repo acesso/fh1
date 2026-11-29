@@ -1,7 +1,7 @@
 ---
 component: 12 × 12 mm illuminated tactile switch with a round coloured cap and a built-in LED, part TS-G010 (DQLZV listing)
 image: button-12mm-illuminated.png (seller's photo with dimensions).
-role: the four lit game buttons (A, B, X, Y). Start and Select use plain 8 mm switches (`button-8mm-tact.md`)
+role: the four lit game buttons (red, yellow, blue, green: known by colour, no letters). Start and Select use plain 8 mm switches (`button-8mm-tact.md`)
 status: read off the seller's image
 ---
 
@@ -39,22 +39,19 @@ status: read off the seller's image
 ## Use in this project
 - **Four of them:** the SNES colours. Start and Select are plain 8 mm switches without LEDs (`button-8mm-tact.md`).
 
-| Button | Cap |
+| Place in the diamond | Cap |
 |---|---|
-| A | red |
-| B | yellow |
-| X | blue |
-| Y | green |
+| Right | red |
+| Bottom | yellow |
+| Top | blue |
+| Left | green |
 
-- **Menu (BOOT)** stays a small plain switch.
+- **Menu** stays a small plain switch, on MCP #1 GPA3.
 - **Switches:** read through the first MCP23017, which pulls each switch up internally; the switch pulls it to GND.
 - **Driving the LEDs:**
-  - **Supply:** each anode gets a resistor (about 270 Ω) from **VSYS** (3.0–4.2 V), through one shared high-side P-MOSFET (AO3401). A spare GPIO switches that FET with PWM, through a BS170 or NPN, as a **global brightness** control.
-  - **Switching:** each cathode goes to an output on **MCP #1's GPB pins (address 0x20)**, so every LED turns on and off on its own. The expander sinks the current.
-    - When its output is high, at 3.3 V, the LED sees at most 0.9 V across it and stays dark.
-  - **Current:** about 1.5–5 mA per LED, varying with the battery voltage. The battery-voltage divider (an ADC pin) reads it, so firmware can raise the PWM duty as the cell drains to keep the brightness even.
-  - **All four lit:** about 10–17 mA. Off when the device sleeps.
-  - **Per-LED fading:** if the pet app ever needs each LED to fade on its own, a PCA9685 (16-channel PWM over I2C) can take the second expander's place.
+  - **The LED:** the same white LED in all four; the cap gives the colour. The marked leg is the cathode (the meter's diode test lights it with the black probe there).
+  - **Supply and switching:** each anode goes to its own output on **MCP #1 (address 0x21)**, and the cathode through 270 Ω to GND (the switch's own GND leg is beside it). The expander sources the current from 3V3: high = lit, so every LED turns on and off on its own. No dimming: each LED is on or off.
+  - **Current:** a few mA per LED, steady (3V3 does not follow the battery). Off when the device sleeps.
 - **Layout:**
   - Each switch needs a 12 × 12 mm body, or 15 mm across its tabs. So the diamond spreads to ±14 mm between centres, and Start/Select move below the stick (see `layout.md`).
   - Through the perfboard, each switch uses 4 + 2 holes.

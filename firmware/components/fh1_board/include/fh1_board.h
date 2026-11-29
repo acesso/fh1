@@ -20,6 +20,32 @@ void fh1_board_backlight(uint8_t pct);           // 0..100, saved
 void fh1_board_backlight_preview(uint8_t pct);   // 0..100, applied but not saved (a slider being moved)
 uint8_t fh1_board_backlight_level(void);
 
+// The battery, as the board reads it; false: the board has none.
+typedef struct {
+    int pct;                   // 0..100, -1 unknown (no voltage reading)
+    int mv;                    // the cell's voltage, 0 unknown
+    bool charging, full;       // the charger's state (both false: no USB, or not read)
+} fh1_board_battery_t;
+bool fh1_board_battery(fh1_board_battery_t *b);
+
+// Resting (light sleep): the screen, the amp, the stick and the button lights off, the CPU stopped until a button or
+// timeout_ms (0: none); Wi-Fi is the caller's to stop first. True when a button woke it. Off (deep sleep): a button
+// starts the board again (a fresh start); does not return. Both false where the board cannot (fh1_board_can_rest).
+bool fh1_board_can_rest(void);
+bool fh1_board_rest(uint32_t timeout_ms);
+bool fh1_board_power_off(void);
+
+// The lit buttons (light.buttons): each light on or off, no dimming. The bits are the SDK's FH1_LIGHT_* (fh1_sdk.h).
+enum { FH1_LIGHT_RED = 1 << 0, FH1_LIGHT_YELLOW = 1 << 1, FH1_LIGHT_BLUE = 1 << 2, FH1_LIGHT_GREEN = 1 << 3, FH1_LIGHT_L1 = 1 << 4,
+       FH1_LIGHT_R1 = 1 << 5 };
+uint32_t fh1_board_lights_available(void);       // the lights the board has (0: none)
+// -1: each light on while its button is held (the default); otherwise exactly these on, the rest off.
+void fh1_board_lights(int32_t on);
+void fh1_board_time_synced(void);       // the network time came: the board's clock (if any) is set from it
+
+// A board's own serial !command (bring-up checks); false: not one of its commands.
+bool fh1_board_command(const char *line);
+
 // Screen modes: [0] is the panel's native resolution. The mode is read from settings at init
 // ("display"/"mode"); changing it takes a restart.
 int fh1_board_display_modes(const fh1_display_mode_t **modes);

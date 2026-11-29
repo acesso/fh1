@@ -16,13 +16,15 @@ status: read off the seller's images
 - **Range:** the seller claims 8 km in clear open sky, with a 5 dBi antenna 2.5 m up, at 1 kbps.
 - **Interface:** SPI, 0–10 Mbps.
 - **Size:** 26.5 × 15 × 2.85 mm, with a PCB antenna area at one end plus an **IPEX** socket. The "SX" variant (20 × 15 mm) has no PCB antenna.
-- **Pads:** **16 castellated half-holes at 1.27 mm pitch**, 8 on each long side. Pad 1 is near the top left; the pitch and the 2.69 mm first-pad offset are from the SX drawing.
+- **Pads:** **16 castellated half-holes at 1.27 mm pitch**, 8 on each long side: 1–8 along one side and 9–16 back along the other, so pads 1 and 16 face each other. Pads 1 and 16 sit 2.69 mm from the end away from the antenna. Pins and pad positions are from the EBYTE E28-2G4M27S user manual.
 - **Pins:**
 
 | Pad | Pin | Notes |
 |---|---|---|
 | 1 | VCC | 1.8–3.6 V; add a ceramic filter capacitor |
-| 2–4 | (cut off in the image) | Most likely GND, MISO, MOSI. **Check the full table** |
+| 2 | GND | |
+| 3 | MISO | SPI data out |
+| 4 | MOSI | SPI data in |
 | 5 | SCK_RTSN | SPI clock |
 | 6 | NSS_CTS | SPI chip select |
 | 7 | GND | |
@@ -37,7 +39,7 @@ status: read off the seller's images
 - **Antenna: TX2400-JKS-IPX20.** A 2.4 GHz rubber-duck antenna, 5 dBi, 50 Ω, SWR ≤ 1.5. It has an IPEX-1 pigtail, probably 20 cm, to an SMA bulkhead.
 
 ## Inferred — needs your confirmation
-1. **Pads 2–4:** the pin table image is cut off there. Read the full table (or the EBYTE manual) before wiring.
+1. **Pad 1:** check with a meter on arrival that pad 1 (VCC) is the one next to pad 16 (GND) at the end away from the antenna, before wiring.
 2. **The RF switch is manual.**
    - The MCU must drive **TX_EN high only while transmitting** and **RX_EN high only while receiving**, never both. Both low between packets.
    - The SX1281 doesn't drive them itself.
@@ -53,25 +55,30 @@ status: read off the seller's images
 ## Use in this project
 - **Supply: from 3V3, not VSYS.** VSYS reaches 4.2–4.7 V, above the module's 3.6 V maximum.
   - The TPS63802 (2 A) covers the 580 mA bursts on top of the S3's Wi-Fi peaks, as long as the two don't overlap (the time-sharing rule above).
-  - Put a **10 V 470 µF polymer** at the module's VCC pad, plus a 100 nF ceramic.
+  - Put a **10 V 470 µF polymer** close to the module, plus a 100 nF ceramic: right below the module on the main board, + 23.14 on 3V3, − 24.14 on GND.
 - **SPI on its own bus (SPI3),** shared later with the camera coprocessor. It runs at 4–8 MHz; the module allows 10 MHz.
 
-| Signal | To |
-|---|---|
-| SCK | GPIO7 |
-| MOSI | GPIO9 |
-| MISO | GPIO11 |
-| NSS | GPIO13 |
-| BUSY | GPIO15 |
-| DIO1 | GPIO17 (RTC GPIO: a received packet can wake the S3) |
-| NRESET | MCP #2 GPA3 (board-to-board row 15) |
-| RX_EN | MCP #2 GPA7 (board-to-board row 23) |
-| TX_EN | MCP #2 GPB7 (board-to-board row 22) |
+| Pad | Signal | To |
+|---|---|---|
+| 6 | NSS | GPIO13 |
+| 5 | SCK | GPIO15 |
+| 4 | MOSI | GPIO17 |
+| 3 | MISO | GPIO21 |
+| 12 | BUSY | GPIO7 |
+| 13 | DIO1 | GPIO9 (RTC GPIO: a received packet can wake the S3) |
+| 8 | RX_EN | MCP #1 GPA3 |
+| 9 | TX_EN | MCP #1 GPA1 |
+| 11 | NRESET | MCP #1 GPA0 |
+| 1 | VCC | 3V3 |
+| 2, 7, 10, 16 | GND | 7 wired; the four are tied inside the module |
+| 14, 15 | DIO2, DIO3 | Not used |
 
   - **Expander timing:** switching TX_EN and RX_EN through the expander takes about 0.1 ms per change, which is fine for packet radio.
-- **Radio header (1 × 9):** main board back, row 0, columns 3–11. It sits right above the S3's top outer pin row, which holds GND, 3V3, GPIO21, 17, 15, 13, 11, 9 and 7 in that order, so every line is a one-hole hop from S3 pin to header pin. It carries GND, 3V3, camera CS (GPIO21, later), DIO1, BUSY, NSS, MISO, MOSI and SCK. The mating half is on the second board, row 0, columns 18–26.
-- **Placement:** on the second board's inner face, **top right**, under its header, glued flat with the antenna end to the right, next to the SMA corner. Short 28 AWG leads go from its castellated pads to the header pins above and to the three control lanes below. The 470 µF sits beside it.
-- **Antenna:** the JKS rubber duck on an SMA bulkhead through the case's **top-left edge** (seen from the back), as far from the Wi-Fi antenna (top right) as possible. Its pigtail runs from the module's IPEX socket. The duck sticks out above the case.
+- **Placement:** on the **main board's back**, upright at the right edge (seen from the back), glued flat: x 59.1–74.1 mm, y 10.3–36.8 mm, pads 1–8 down its left edge on column 23 (rows 3–6½) and the antenna (IPEX) end at the bottom. Its SPI takes the S3's top outer pins in the pads' order (GPIO21, 17, 15, 13 for MISO, MOSI, SCK, NSS), so the four lanes nest.
+  - **Left pads (back face):** the SPI comes through to the back one hole above the S3's pins and over the back's top margin, each lane down its own half-column into its pad. VCC by a via at 23.2 from the header's 3V3; pad 7 (GND) along row 6, under the S3, to the GND trunk. RX_EN (pad 8) on the back to MCP #1 GPA3.
+  - **Right pads:** short 28 AWG leads into column 30, rows 3–7: GND (pad 16, an anchor), DIO1, BUSY, NRESET, TX_EN. DIO1 and BUSY run over the front's top margin to GPIO9 and 7; TX_EN and NRESET through vias, down the right edge on the back and below the 470 µF, to MCP #1 GPB1 and GPB0.
+  - **Height:** 2.85 mm: the standing codec on the second board can face it.
+- **Antenna:** the JKS rubber duck on an SMA bulkhead, its pigtail from the module's IPEX socket. It goes wherever it fits in the case, as far from the Wi-Fi antenna as the case allows.
 - **Battery:**
   - **Receiving costs 14.5 mA,** so continuous listening drains the battery. Listen in short windows (duty-cycled RX); the SX1281 can wake the S3 through DIO1 when a packet arrives.
   - **Sleep** is about 1 µA (chip figure).

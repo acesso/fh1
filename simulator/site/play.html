@@ -16,7 +16,7 @@
   })();
 </script>
 <style>
-  :root { --a: #e5302c; --b: #f4c21f; --x: #2f6fe8; --y: #2fb36a; }
+  :root { --red: #e5302c; --yellow: #f4c21f; --blue: #2f6fe8; --green: #2fb36a; }
   :root, :root[data-theme="dark"] { --bg: #0d1117; --bg2: #151b24; --card: #1a2230; --ink: #e8edf3; --muted: #9aa7b8; --line: #2a3446; }
   :root[data-theme="light"] { --bg: #f6f3ea; --bg2: #ece6d6; --card: #fffdf7; --ink: #1d2330; --muted: #5d6676; --line: #d9d1bd; }
   @media (prefers-color-scheme: light) { :root[data-theme="auto"] { --bg: #f6f3ea; --bg2: #ece6d6; --card: #fffdf7; --ink: #1d2330; --muted: #5d6676; --line: #d9d1bd; } }
@@ -29,7 +29,7 @@
   header.bar { border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 85%, transparent); }
   header.bar .wrap { display: flex; align-items: center; gap: 12px; height: 56px; }
   .logo { font-size: 14px; text-decoration: none; display: flex; gap: 2px; }
-  .logo span:nth-child(1) { color: var(--a); } .logo span:nth-child(2) { color: var(--b); } .logo span:nth-child(3) { color: var(--x); }
+  .logo span:nth-child(1) { color: var(--red); } .logo span:nth-child(2) { color: var(--yellow); } .logo span:nth-child(3) { color: var(--blue); }
   .crumb { color: var(--muted); font-weight: 600; font-size: 14px; }
   .sp { flex: 1; }
   .tog, .act { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 6px 10px; font: 600 13px Inter, sans-serif; cursor: pointer; }
@@ -41,7 +41,7 @@
   .stage { display: flex; flex-direction: column; align-items: center; gap: 22px; }
   .hint { color: var(--muted); font-size: 13px; text-align: center; max-width: 460px; }
   .hint kbd { font-size: 9px; }
-  .tog.on { border-color: var(--y); }
+  .tog.on { border-color: var(--green); }
 
   /* ── the FH1, to scale (fh1-device.css), its antenna folded along the top ── */
   /* Twice the real size (the board is 80 mm wide; CSS mm are 96 dpi millimetres), never wider than the window */
@@ -72,7 +72,7 @@
   details summary { cursor: pointer; font-weight: 600; }
   pre#con { margin: 10px 0 0; height: 260px; overflow: auto; background: #0b0d10; color: #c9d1d9; border-radius: 10px; padding: 10px; font: 12px/1.45 "JetBrains Mono", monospace; white-space: pre-wrap; word-break: break-all; }
   .note { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
-  .speed.slow { color: var(--b); }
+  .speed.slow { color: var(--yellow); }
 </style>
 </head>
 <body>
@@ -100,10 +100,10 @@
         </div>
       </div>
       <div class="r stickmod" id="stick" aria-label="Thumbstick"><div class="housing"><div class="cap" id="cap"></div></div></div>
-      <button class="c key" data-k="x" style="--px:60.32;--py:63.81;--c:var(--x)" aria-label="X"><span class="cap">X</span></button>
-      <button class="c key" data-k="y" style="--px:47.62;--py:76.51;--c:var(--y)" aria-label="Y"><span class="cap">Y</span></button>
-      <button class="c key" data-k="a" style="--px:73.02;--py:76.51;--c:var(--a)" aria-label="A"><span class="cap">A</span></button>
-      <button class="c key" data-k="b" style="--px:60.32;--py:89.21;--c:var(--b)" aria-label="B"><span class="cap">B</span></button>
+      <button class="c key" data-k="blue" style="--px:60.32;--py:63.81;--c:var(--blue)" aria-label="Blue"><span class="cap"></span></button>
+      <button class="c key" data-k="green" style="--px:47.62;--py:76.51;--c:var(--green)" aria-label="Green"><span class="cap"></span></button>
+      <button class="c key" data-k="red" style="--px:73.02;--py:76.51;--c:var(--red)" aria-label="Red"><span class="cap"></span></button>
+      <button class="c key" data-k="yellow" style="--px:60.32;--py:89.21;--c:var(--yellow)" aria-label="Yellow"><span class="cap"></span></button>
       <button class="c tact" data-k="select" style="--px:18.41;--py:94.29" aria-label="Select"></button><span class="silk" style="--px:18.41;--py:99.4">SELECT</span>
       <button class="c tact" data-k="start" style="--px:31.11;--py:94.29" aria-label="Start"></button><span class="silk" style="--px:31.11;--py:99.4">START</span>
       <button class="c tact small" data-k="menu" style="--px:40;--py:61.27" aria-label="Menu"></button><span class="silk" style="--px:40;--py:65.4">MENU</span>
@@ -111,8 +111,8 @@
     </div>
   </div>
   <p class="hint">
-    <span lang="pt">Clique nos botões, arraste o direcional, ou use <kbd>↑↓←→</kbd> <kbd>J</kbd><kbd>K</kbd><kbd>U</kbd><kbd>I</kbd> <kbd>Enter</kbd> <kbd>␣</kbd> <kbd>M</kbd>. 🔇 liga o som.</span>
-    <span lang="en">Click the buttons, drag the stick, or use <kbd>↑↓←→</kbd> <kbd>J</kbd><kbd>K</kbd><kbd>U</kbd><kbd>I</kbd> <kbd>Enter</kbd> <kbd>␣</kbd> <kbd>M</kbd>. 🔇 turns the sound on.</span>
+    <span lang="pt">Clique nos botões, arraste o direcional, ou use <kbd>↑↓←→</kbd> <kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> <kbd>Enter</kbd> <kbd>␣</kbd> <kbd>M</kbd>. 🔇 liga o som.</span>
+    <span lang="en">Click the buttons, drag the stick, or use <kbd>↑↓←→</kbd> <kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> <kbd>Enter</kbd> <kbd>␣</kbd> <kbd>M</kbd>. 🔇 turns the sound on.</span>
   </p>
   </div>
 
@@ -138,7 +138,7 @@
       <h2 class="pixel"><span lang="pt">Controles</span><span lang="en">Controls</span></h2>
       <table class="keys">
         <tr><td><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td lang="pt">thumbstick</td><td lang="en">thumbstick</td></tr>
-        <tr><td><kbd>J</kbd> <kbd>K</kbd> <kbd>U</kbd> <kbd>I</kbd></td><td>A · B · X · Y</td></tr>
+        <tr><td><kbd>L</kbd> <kbd>K</kbd> <kbd>I</kbd> <kbd>J</kbd></td><td lang="pt">vermelho · amarelo · azul · verde</td><td lang="en">red · yellow · blue · green</td></tr>
         <tr><td><kbd>Enter</kbd> <kbd>␣</kbd></td><td>Start · Select</td></tr>
         <tr><td><kbd>M</kbd> <kbd>Esc</kbd></td><td>Menu</td></tr>
       </table>
@@ -321,7 +321,7 @@
       con.push(m.data); if (con.length > 600) con.splice(0, con.length - 400);
       if (!conTimer) conTimer = setTimeout(() => { conTimer = 0; if ($('condet').open) renderCon(); }, 200);
     } else if (m.t === 'lights') {
-      const keys = ['a', 'b', 'x', 'y'];
+      const keys = ['red', 'yellow', 'blue', 'green'];
       m.leds.forEach((rgb, i) => { const el = document.querySelector(`.key[data-k="${keys[i]}"]`); el && el.classList.toggle('lit', rgb.some((v) => v > 0)); });
     } else if (m.t === 'board') {
       centreStick();
@@ -362,7 +362,7 @@
   for (const ev of ['pointerup', 'pointercancel']) well.addEventListener(ev, () => stick(0, 0));
 
   // ── input: keyboard: I J K L as the face buttons' diamond (I X on top, J Y left, L A right, K B below) ──
-  const keyMap = { i: 'x', j: 'y', l: 'a', k: 'b', enter: 'start', ' ': 'select', m: 'menu', escape: 'menu' };
+  const keyMap = { i: 'blue', j: 'green', l: 'red', k: 'yellow', enter: 'start', ' ': 'select', m: 'menu', escape: 'menu' };
   const dirs = { arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1], arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0] };
   const dirHeld = new Set();
   const stickFromKeys = () => { let x = 0, y = 0; for (const k of dirHeld) { x += dirs[k][0]; y += dirs[k][1]; } stick(x, y); };

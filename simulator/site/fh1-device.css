@@ -29,7 +29,7 @@
   background: var(--c); box-shadow: 0 0 0 calc(var(--mm) * .5) #f2f2f2, 0 calc(var(--mm) * .7) 0 calc(var(--mm) * .5) #b9b9b9;
   display: flex; align-items: center; justify-content: center; font: calc(var(--mm) * 2.6) "Press Start 2P", monospace; color: rgba(255,255,255,.92);
   transition: transform .05s, filter .08s, box-shadow .08s; }
-.fh1 .key[data-k="b"] .cap, .fh1 .key[data-k="B"] .cap { color: #3a2c00; }
+.fh1 .key[data-k="yellow"] .cap { color: #3a2c00; }
 /* Start, Select (7.8 mm tact, white actuator) and Menu (6 mm tact) */
 .fh1 .tact { --pd: 7.8; background: #17181b; border-radius: calc(var(--mm) * .5); border: 0; padding: 0; cursor: pointer; }
 .fh1 .tact::before { content: ""; position: absolute; inset: calc(var(--mm) * .3); background: linear-gradient(145deg, #d0d4da, #8d939c); border-radius: calc(var(--mm) * .3); }

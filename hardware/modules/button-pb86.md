@@ -1,11 +1,11 @@
 ---
 component: PB86 push button, 12.35 × 17.4 mm, SPDT momentary, with an LED in the cap, straight PCB mount
 image: button-pb86.png (the seller's drawing: views, PCB layout, circuit diagram, specifications)
-role: the L and R buttons, on the second board's outer face, pressed from behind
+role: the L1 and R1 buttons, on the second board's outer face, pressed from behind
 status: read off the seller's drawing
 ---
 
-# PB86 push button (L and R)
+# PB86 push button (L1 and R1)
 
 ## Read from the drawing
 - **Body:** 12.35 × 17.4 mm footprint. The cap face is 12.35 × 17 mm, with a round LED window near one end.
@@ -27,6 +27,7 @@ status: read off the seller's drawing
 3. **Which way the pins read from the solder side:** the layout is taken as drawn from the component side. Check pin 3 with a meter before soldering: pins 1–3 close when pressed.
 
 ## Use in this project
-- **Two of them, L and R**, on the second board's **outer face** (the device's back), one on each side of the centred speaker, their tops level with its top, pressed from behind by the fingers holding the device. Positions and wiring: `../wiring.md` ("Second board wiring") and `../layout/board-render.html`.
-- **Wiring:** pin 3 (normally open) to the expander input, pull-up on; one pin 1 to GND. Pressed reads low. Pin 2 stays unconnected.
-- **The LED is not wired:** a light on the back of the device isn't seen. Pins 4–7 are soldered for strength only and left floating.
+- **Two of them, L1 and R1**, on the second board's **outer face** (the device's back), one on each side of the centred speaker, their tops level with its top, pressed from behind by the fingers holding the device. Positions and wiring: `../wiring.md` ("Second board wiring") and `../layout/board-render.html`.
+- **Wiring:** pin 3 (normally open) to the expander input (MCP #2: L1 GPA2, R1 GPA0), pull-up on; one pin 1 to GND. Pressed reads low. Pin 2 stays unconnected.
+- **Turned with the LED row on top:** from the inner face (the solder side), top down: pins 7, 6, 5, 4; the two pins 1; pin 3 on the left, pin 2 on the right.
+- **The LED (red):** each button's LED on its own MCP #2 pin (L1 GPA3, R1 GPA1; high = on): the pin into pin 5 (+), pin 6 (−) through a resistor to GND. Pins 4 and 7 have no connection inside. Before soldering, check with the meter's diode test: red probe on pin 5, black on pin 6, and the LED glows.

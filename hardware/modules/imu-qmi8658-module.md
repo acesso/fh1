@@ -28,7 +28,7 @@ status: read off the seller's photos; chip variant to confirm
 4. **Pull-ups:** its 4.7 kΩ on SCL/SDA add to the other modules' pull-ups. Count them all on the bus and remove extras, aiming for about 2.2–4.7 kΩ total.
 
 ## Use in this project
-- **I2C:** at **0x6A** (AD0 low) or **0x6B** (AD0 high). No clash with the codec (0x18), the expanders (0x20/0x21) or the RTC (0x51).
+- **I2C:** at **0x6B**: the module holds AD0 high (its board pin is left free). 0x6A with AD0 jumpered to GND on the module's own pads; the firmware looks at both. No clash with the codec (0x18), the expanders (0x20/0x21) or the RTC (0x51).
 - **XDA/XCL** (the auxiliary master bus) are unused.
-- **INT** goes to MCP #2 GPB2 (steps, motion), through board-to-board row 16, and wakes the S3 through the shared expander interrupt.
-- **Mounting:** upright on the **second board's inner face**, below the RTC (one row of holes). It shares the RTC's I2C, 3V3 and GND from the board-to-board header. It stands well inside the 25 mm gap. Fix it with a dab of glue, because the IMU reads the board's motion, so it shouldn't wobble on its pins.
+- **INT** goes to MCP #2 GPA2 (steps, motion), on the second board, and wakes the S3 through the shared expander interrupt.
+- **Mounting:** on an 8-pin right-angle header on the **second board's inner face**, its pins in a column right beside the RTC's header (column 13, rows 15–22, top down INT, AD0, XCL, XDA, SDA, SCL, GND, VCC). Its GND and VCC are level with the RTC's and joined straight across; SDA reaches the RTC's diagonally, SCL through vias and the inner face; the RTC's lanes carry all four to MCP #2's single row. It stands upright (~18.5 mm) and faces MCP #1 on the main board: their heights add up to more than the 25 mm gap (open question 26). Fix it with a dab of glue, because the IMU reads the board's motion, so it shouldn't wobble on its pins.

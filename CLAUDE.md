@@ -7,9 +7,10 @@ are the source of truth; this file is the map, the working rules and the hard-wo
 
 FH1 is a pocket handheld being built by hand: an ESP32-S3 (N16R8) on two 12 x 8 cm perfboards, a 320 x 240
 ST7789 screen, SNES-style lit buttons, ES8311 audio, micro-SD, a 2.4 GHz LoRa radio (E28/SX1281), one 18650.
-It runs "apps": emulators, a music player, packaged games. Parts for two units are bought; nothing is
-soldered yet. The firmware runs on a **borrowed Guition ESP32-4848S040** dev board (4" 480 x 480
-ST7701S RGB panel, GT911 touch, SD over SPI, CH340 USB serial).
+It runs "apps": emulators, a music player, packaged games. The first unit is built (the first hardware
+milestone) and runs its own build (`fh1.local`); the LoRa radio is not fitted yet. The **Guition ESP32-4848S040**
+(4" 480 x 480 ST7701S RGB panel, GT911 touch, SD over SPI, CH340 USB serial) is the dev board the firmware started
+on: still built for development, not a target, dropped once the FH series matures.
 
 | Read | For |
 |---|---|

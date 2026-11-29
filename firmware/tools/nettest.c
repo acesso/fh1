@@ -6,7 +6,7 @@
 //   ./nettest host APP [NAME] [SECONDS]        host APP's game: one seat (player 2); sends a state 30 times a second
 //                                              (its number and the guest's buttons), prints who joins and leaves
 //   ./nettest find APP [ADDR]                  APP's games on the network (and at ADDR)
-//   ./nettest join APP ADDR [NAME] [SECONDS]   join the game at ADDR; presses A every half second, prints the states
+//   ./nettest join APP ADDR [NAME] [SECONDS]   join the game at ADDR; presses red every half second, prints the states
 //
 // A host prints "guest player N: NAME", the guest "joined as player N", "state ..." and "roster ..." lines: the
 // lines the end-to-end check looks for.

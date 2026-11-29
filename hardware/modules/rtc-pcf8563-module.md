@@ -20,8 +20,8 @@ status: read off the seller's photo
 3. **INT:** open-drain on the PCF8563, so the expander's internal pull-up serves it.
 
 ## Use in this project
-- **VCC** from 3V3. The coin cell takes over when the device is off.
+- **VCC** from 3V3. The coin cell takes over when the device is off. The firmware keeps UTC in it: written when the network time comes, read at start-up while there is none.
 - **I2C** at address **0x51**: no clash with the codec (0x18), the expanders (0x20/0x21) or the IMU (0x68/0x69).
-- **INT** (alarm and timer) goes to MCP #2 GPB3, through board-to-board row 17. It wakes the S3 through the shared expander interrupt, for pet events while the device sleeps.
+- **INT** (alarm and timer) goes to MCP #2 GPB1, on the second board. It wakes the S3 through the shared expander interrupt, for pet events while the device sleeps.
 - **COT** is not used. Disable the clock output in firmware, to save current.
-- **Placement:** on the second board's inner face, upright beside the board-to-board header, which carries its I2C, 3V3, GND and INT.
+- **Placement:** on the second board's inner face, lying flat above the speaker, its long side across the board, its body reaching the right edge. The header is on its left short edge (column 13, rows 16–21, top down: INT, COT, SCL, SDA, GND, VCC). The gyro's pins stand right beside it: GND and VCC joined straight across, SDA and SCL to the gyro's. SCL, SDA, GND and VCC run right under its body, on the outer face, and up to MCP #2's single row. INT goes through a via, under its body and up the right edge on the inner face to MCP #2. Solder it low: it sits opposite MCP #1 and the micro-SD board.

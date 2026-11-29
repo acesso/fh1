@@ -5,7 +5,7 @@ firmware in the browser. The binary is the same one the FH1 board runs, on an em
 [esp32sim](https://github.com/mikroverk/esp32sim) (MIT), compiled to WebAssembly, with an `fh1` board model:
 
 - the ST7789 display on SPI2;
-- the two MCP23017 expanders: A, B, X, Y, Start and Select on #1's GPA0-5, their LEDs on GPB0-3, the amplifier
+- the two MCP23017 expanders: the red, yellow, blue and green buttons, Start and Select on #1's GPA0-5, their LEDs on GPB0-3, the amplifier
   enable on #2;
 - the thumbstick on the ADC (GPIO2 and GPIO4, 1.65 V centred, low = left / up);
 - Menu on GPIO0;
@@ -50,7 +50,7 @@ the hardware does: the buttons through the MCP23017, the stick through the ADC, 
 | Key | Control |
 |---|---|
 | arrows, `W` `A` `S` `D` | thumbstick |
-| `I` `J` `K` `L` | the face buttons' diamond: X on top, Y left, A right, B below |
+| `I` `J` `K` `L` | the face buttons' diamond: blue on top, green left, red right, yellow below |
 | Enter / space | Start / Select |
 | `M`, Esc | Menu |
 
