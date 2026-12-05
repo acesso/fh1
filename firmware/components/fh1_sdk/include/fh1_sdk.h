@@ -3,7 +3,8 @@
 // this part of the C library: malloc calloc realloc free, printf snprintf vsnprintf sscanf, fopen fclose
 // fread fwrite fgets fprintf fputs fseek ftell fflush remove rename, memcpy memset memmove memcmp, strlen
 // strcmp strncmp strchr strrchr strstr strncpy strlcpy strlcat strncat, atoi strtol strtoul strtod, qsort
-// rand srand time clock_gettime, sinf cosf sqrtf floorf atan2f fabsf asinf, opendir readdir closedir.
+// rand srand time clock_gettime, sinf cosf sqrtf floorf atan2f fabsf asinf, opendir readdir closedir; SDK 0.15:
+// fmodf ceilf roundf lroundf tanf acosf atanf expf logf powf hypotf.
 // Anything else fails to load ("can't find symbol").
 //
 // Versioning: a minor version only adds functions; a major version means apps must be rebuilt.
@@ -14,7 +15,7 @@
 #include <stddef.h>
 
 #define FH1_SDK_MAJOR 0
-#define FH1_SDK_MINOR 14              // 2: gamepads with motion, a canvas to draw on. 3: triangles, text width.
+#define FH1_SDK_MINOR 15              // 2: gamepads with motion, a canvas to draw on. 3: triangles, text width.
                                       // 4: users (who plays, their face), notifications, settings, saved states
                                       // 5: full screen, the app's own folder
                                       // 6: development commands from the console
@@ -27,6 +28,8 @@
                                       // 13: rumble on the players' controllers
                                       // 14: a sound stream (a video's or a song's sound), keeping the screen awake,
                                       //     listing a folder (opendir readdir closedir)
+                                      // 15: the system's sounds for a game's events (fh1_sound), the sticks' filter
+                                      //     (fh1_pad_stick), more maths (fmodf powf expf ...)
 
 #ifdef __cplusplus
 extern "C" {
@@ -122,6 +125,12 @@ void fh1_pad_hold_keys(bool hold);
 // 5000; a new call replaces the last, 0 stops it). False: no local controller for that player or one without rumble
 // (a network guest's is not reached).
 bool fh1_pad_rumble(int player, int weak, int strong, int ms);
+// The left stick around its filter (SDK 0.15). The firmware makes every stick steady before lx and ly: its centre
+// found at the start and followed while it rests, small moves smoothed (on the FH1's own stick), a round dead zone,
+// the direction keys by angle. For tests and calibration screens: the reading as it came, the centre followed, lx
+// and ly as given, and the direction keys (1 << FH1_KEY_*) it gives. False: no controller, or a network guest's.
+typedef struct { int16_t raw_x, raw_y, centre_x, centre_y, x, y; uint32_t keys; } fh1_pad_stick_t;
+bool fh1_pad_stick(int player, fh1_pad_stick_t *out);
 
 // ── Button lights (SDK 0.11) ──
 // The FH1's lit buttons, each on or off (no dimming). By default each is on while its button is held; an app that
@@ -255,6 +264,29 @@ void fh1_sfx_stream_volume(uint8_t volume);                         // 0..255 (2
 void fh1_sfx_stream_pause(bool paused);                             // held where it is (played stops)
 void fh1_sfx_stream_flush(void);                                    // what waits is dropped (a seek); played stays
 void fh1_sfx_stream_close(void);
+// The system's sounds for a game's events (SDK 0.15): short tunes in the voice of the theme in use, the same in
+// every app, so a game sounds like the FH1 without sounds of its own. They play whatever the system sounds' setting
+// (they are the game's), under the sound volume, and play on after the app closes (FH1_SND_EXIT as it leaves).
+// The first six are the interface's own: for a game's menus.
+enum {
+    FH1_SND_MOVE,       // the cursor moves
+    FH1_SND_SELECT,     // a choice is made
+    FH1_SND_BACK,       // back, cancel
+    FH1_SND_ALERT,      // something needs the player now
+    FH1_SND_NOTE,       // a notice, a message
+    FH1_SND_OPEN,       // a window, a panel opens (only some voices have it: silent in the others)
+    FH1_SND_START,      // a game, a round, a level starts
+    FH1_SND_PAUSE,      // paused
+    FH1_SND_RESUME,     // playing again
+    FH1_SND_EXIT,       // leaving the game
+    FH1_SND_SCORE,      // points, a coin, an item picked up
+    FH1_SND_LEVEL,      // a level up, a level cleared, a new record
+    FH1_SND_WIN,        // won
+    FH1_SND_LOSE,       // lost, game over
+    FH1_SND_HIT,        // a blow taken or dealt
+    FH1_SND_ERROR,      // not allowed, a wrong move
+};
+void fh1_sound(int what);
 
 // ── Player 1's controller in pictures (SDK 0.8) ──
 // How player 1's controller shows its buttons: the FH1's coloured caps (its own keys, plain controllers), an Xbox

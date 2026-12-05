@@ -330,6 +330,8 @@ static const tr_t s_pt[] = {
     { "FPS: %s", "FPS: %s" },
     { "on", "sim" },
     { "off", "não" },
+    { "low", "baixos" },
+    { "high", "altos" },
     { "Wi-Fi...", "Wi-Fi..." },
     { "Update from SD...", "Atualizar do SD..." },
     { "Restart now to change the screen mode?", "Reiniciar agora para mudar a tela?" },

@@ -171,7 +171,7 @@ Below the display (row 20 down) every wire runs on the back: the buttons, the st
 - **The card detect:** from the SD header's top pin to MCP #1's GPB5, hand-wired. High with a card in, low with the slot empty.
 - **The buttons and LEDs:** hand-wired to the MCP #1 pins in the table above. The drawing shows only blue's switch line (up the gap left of MCP #1 to GPB6); the other switch lines and the LED lines are not drawn. MCP #1's free pins (GPA1, GPA0, GPB0) are ringed.
 - **The LED resistors:** each LED's 270 Ω from its cathode to GND, next to its switch (not drawn).
-- **The stick:** its power from GPB1, hand-wired (not drawn); its X and Y down past MCP #1's right end. As mounted the module is turned a quarter: its X pin (GPIO2) reads the device's up/down and its Y pin (GPIO5) left/right, both rising towards up and left; the firmware swaps and reverses them (`!stick` shows the reading).
+- **The stick:** its power from GPB1, hand-wired (not drawn); its X and Y down past MCP #1's right end. As mounted the module is turned a quarter: its X pin (GPIO2) reads the device's up/down and its Y pin (GPIO5) left/right, both rising towards up and left; the firmware swaps and reverses them (`!stick` shows the reading, and through the stick filter).
 
 ## Second board wiring
 

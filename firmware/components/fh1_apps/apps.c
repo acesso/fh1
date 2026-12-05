@@ -401,6 +401,13 @@ static void open_launcher(void *arg)
 // device, side by side (Left/Right): how it is doing (read only), on/off, probe again, and its own settings.
 // Storage has its own window. ──
 
+// The system sounds' setting, in words: off, low, high.
+static const char *sound_level_name(void)
+{
+    const int l = fh1_ui_sound_level();
+    return l == 2 ? T("high") : l == 1 ? T("low") : T("off");
+}
+
 static void settings_labels(void);
 static void mode_cb(void *u);
 static void theme_cb(void *u);
@@ -1108,7 +1115,7 @@ static void settings_labels(void)
     if (s_btn_lang) fh1_ui_button_set_text(s_btn_lang, t);
     snprintf(t, sizeof(t), T("FPS: %s"), fh1_ui_show_fps() ? T("on") : T("off"));
     if (s_btn_fps) fh1_ui_button_set_text(s_btn_fps, t);
-    snprintf(t, sizeof(t), T("System sounds: %s"), fh1_ui_sounds() ? T("on") : T("off"));
+    snprintf(t, sizeof(t), T("System sounds: %s"), sound_level_name());
     if (s_btn_snd) fh1_ui_button_set_text(s_btn_snd, t);
 }
 
@@ -1163,12 +1170,15 @@ static void fps_cb(void *u)
 
 static void sounds_cb(void *u)
 {
-    fh1_ui_set_sounds(!fh1_ui_sounds());
+    fh1_ui_set_sound_level((fh1_ui_sound_level() + 1) % 3);   // off, low, high
     settings_labels();
 }
 
-// The UI's system sounds go through the apps' mixer, under the sound volume.
-static void ui_sound_play(const int16_t *pcm, uint32_t frames, uint32_t rate) { fh1_sfx_play(pcm, frames, rate, 200); }
+// The UI's system sounds go through the apps' mixer, under the sound volume; they outlive an app (its goodbye).
+static void ui_sound_play(const int16_t *pcm, uint32_t frames, uint32_t rate, uint8_t volume)
+{
+    sfx_play_system(pcm, frames, rate, volume);
+}
 
 // ── Themes: the interface's looks and voices, tried at once ──
 // One line a theme (the one in use says so), A puts it on (no restart); then the system sounds' switch.
@@ -1187,7 +1197,7 @@ static void themes_labels(void)
         snprintf(t, sizeof(t), strcmp(ids[i], fh1_ui_theme()) == 0 ? T("%s (in use)") : "%s", names[i]);
         fh1_ui_button_set_text(s_theme_btn[i], t);
     }
-    snprintf(t, sizeof(t), T("System sounds: %s"), fh1_ui_sounds() ? T("on") : T("off"));
+    snprintf(t, sizeof(t), T("System sounds: %s"), sound_level_name());
     fh1_ui_button_set_text(s_theme_snd, t);
 }
 
@@ -1202,7 +1212,7 @@ static void theme_pick(void *u)
 
 static void theme_sounds(void *u)
 {
-    fh1_ui_set_sounds(!fh1_ui_sounds());
+    fh1_ui_set_sound_level((fh1_ui_sound_level() + 1) % 3);
     themes_labels();
     settings_labels();
 }

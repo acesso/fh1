@@ -20,7 +20,7 @@ static char s_last[96];                     // what was last written for them
 
 static void snapshot(char *out, size_t n)
 {
-    snprintf(out, n, "theme=%s\nlang=%s\nsounds=%d\nvolume=%u\n", fh1_ui_theme(), fh1_lang(), fh1_ui_sounds() ? 1 : 0,
+    snprintf(out, n, "theme=%s\nlang=%s\nsound_level=%d\nvolume=%u\n", fh1_ui_theme(), fh1_lang(), fh1_ui_sound_level(),
              (unsigned)fh1_audio_master_volume());
 }
 
@@ -53,7 +53,9 @@ static bool apply_for(const char *id)
         *v++ = 0;
         if (!strcmp(line, "theme") && strcmp(v, fh1_ui_theme())) fh1_ui_set_theme(v);
         else if (!strcmp(line, "lang") && strcmp(v, fh1_lang())) fh1_set_lang(v);
-        else if (!strcmp(line, "sounds") && (atoi(v) != 0) != fh1_ui_sounds()) fh1_ui_set_sounds(atoi(v) != 0);
+        else if (!strcmp(line, "sound_level") && atoi(v) != fh1_ui_sound_level()) fh1_ui_set_sound_level(atoi(v));
+        else if (!strcmp(line, "sounds") && (atoi(v) ? 2 : 0) != fh1_ui_sound_level())   // before levels: on was high
+            fh1_ui_set_sound_level(atoi(v) ? 2 : 0);
         else if (!strcmp(line, "volume") && atoi(v) != fh1_audio_master_volume()) fh1_audio_set_master_volume((uint8_t)atoi(v));
     }
     fclose(f);

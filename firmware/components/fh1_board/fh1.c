@@ -370,6 +370,7 @@ static i2c_master_dev_handle_t i2c_dev(uint8_t addr)
 #define MCP2_GPPUA    0x45        // A0 R1, A2 L1, A6 free; CHRG's and STDBY's (A4, A5) only while read
 static uint8_t s_mcp2_olata;
 static volatile int s_stick_xy[2] = { -1, -1 };   // the stick's last reading, as the device's x and y (!stick)
+static fh1_stick_info_t s_stick_info;              // and through its filter (!stick)
 static volatile int32_t s_lights_on = -1;   // fh1_board_lights: -1 each lit while its button is held, else FH1_LIGHT_*
 
 static void mcp2_setup(void)
@@ -672,7 +673,12 @@ bool fh1_board_command(const char *line)
     }
     if (strcmp(line, "stick") == 0) {
         // The stick's last reading (0-4095, about 2048 centred), as the device's axes.
-        ESP_LOGI(TAG, "stick: x %d (left < 1100, right > 3000), y %d (up < 1100, down > 3000)", s_stick_xy[0], s_stick_xy[1]);
+        // Then through the filter (fh1_stick.h), in the gamepads' units (-512..511): raw, the centre it follows, the
+        // steady values and the keys (keys at 232 from the centre, let go under 136).
+        const fh1_stick_info_t i = s_stick_info;
+        ESP_LOGI(TAG, "stick: x %d, y %d (0-4095); raw %d,%d, centre %d,%d, out %d,%d, keys %s%s%s%s", s_stick_xy[0],
+                 s_stick_xy[1], i.raw_x, i.raw_y, i.centre_x, i.centre_y, i.x, i.y, i.keys & FH1_STICK_LEFT ? "L" : "",
+                 i.keys & FH1_STICK_RIGHT ? "R" : "", i.keys & FH1_STICK_UP ? "U" : "", i.keys & FH1_STICK_DOWN ? "D" : "");
         return true;
     }
     if (strcmp(line, "l1r1") == 0) {
@@ -828,6 +834,8 @@ static void keys_task(void *arg)
     uint8_t leds[2];
     mcp1_levels(0, leds);
     fh1_pad_state_t pad = { 0 };
+    fh1_stick_t stick;                            // the stick made steady (fh1_stick.h), from its first reading
+    bool stick_on = false;
     pad_register();
     for (unsigned tick = 0;; tick++) {
         if (s_rest) {                             // resting: the expanders are the sleep's (their interrupt wakes it)
@@ -858,10 +866,15 @@ static void keys_task(void *arg)
             adc_oneshot_read(s_adc, s_ch_y, &x);
             x = 4095 - x, y = 4095 - y;
             s_stick_xy[0] = x, s_stick_xy[1] = y;
-            // Pushed a third of the way or more, with the previous state kept between the two thresholds.
-            const bool l = x < (held & (1u << FH1_KEY_LEFT) ? 1500 : 1100), r = x > (held & (1u << FH1_KEY_RIGHT) ? 2600 : 3000);
-            const bool u = y < (held & (1u << FH1_KEY_UP) ? 1500 : 1100), d = y > (held & (1u << FH1_KEY_DOWN) ? 2600 : 3000);
-            now |= (l << FH1_KEY_LEFT) | (r << FH1_KEY_RIGHT) | (u << FH1_KEY_UP) | (d << FH1_KEY_DOWN);
+            // Its centre found and followed, small moves smoothed, the keys by angle (diagonals give two).
+            if (!stick_on) fh1_stick_init(&stick, &fh1_stick_adc, true);
+            stick_on = true;
+            s_stick_info = *fh1_stick_update(&stick, (x - 2048) / 4, (y - 2048) / 4, (uint32_t)(esp_timer_get_time() / 1000));
+            const uint8_t k = s_stick_info.keys;
+            now |= (!!(k & FH1_STICK_LEFT) << FH1_KEY_LEFT) | (!!(k & FH1_STICK_RIGHT) << FH1_KEY_RIGHT) |
+                   (!!(k & FH1_STICK_UP) << FH1_KEY_UP) | (!!(k & FH1_STICK_DOWN) << FH1_KEY_DOWN);
+        } else {
+            stick_on = false;                     // switched off: found afresh when back
         }
         const uint32_t changed = now ^ held;
         for (int k = 0; k < FH1_KEY_COUNT; k++)
@@ -880,7 +893,7 @@ static void keys_task(void *arg)
             pad.buttons = (l1 ? FH1_PAD_BTN_L1 : 0) | (r1 ? FH1_PAD_BTN_R1 : 0);
             for (int i = 0; i < (int)(sizeof(bm) / sizeof(bm[0])); i++)
                 if (now & (1u << bm[i].key)) pad.buttons |= bm[i].btn;
-            pad.lx = s_stick ? (x - 2048) / 4 : 0, pad.ly = s_stick ? (y - 2048) / 4 : 0;
+            pad.lx = s_stick ? s_stick_info.x : 0, pad.ly = s_stick ? s_stick_info.y : 0;
             int16_t a[3], g[3];
             if (s_imu_on && (s_pad_motion || tick % 25 == 0) && imu_raw(a, g) == ESP_OK) {
                 // The gyro's offset (a few °/s at rest), followed while the device lies still: each axis within
@@ -903,6 +916,7 @@ static void keys_task(void *arg)
             }
             pad.time_ms = esp_timer_get_time() / 1000;
             fh1_gamepad_set_state(s_pad_h, &pad);
+            if (s_stick) fh1_gamepad_set_stick(s_pad_h, &s_stick_info);
         }
         // Lights (FH1_LIGHT_*): set (fh1_board_lights), or each on while its button is held.
         const int32_t set = s_lights_on;

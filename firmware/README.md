@@ -81,12 +81,12 @@ To update a board that is set up, keep its settings:
    !wifi <ssid> <password>
    ```
    Other serial commands: `!bl <percent>`, `!mode <native|fh1>` (screen mode, restarts: native is 320 × 320 filling the Guition's panel, fh1 the FH1's
-   320 × 240, both at 1.5 times), `!theme <gen1|gen2|hex|garden|scifi>` (at once), `!sounds <on|off>` (system sounds), `!tone [seconds [fade ms]]` (a 440 Hz square wave on the sound output, 2 s or up to 60; with a fade, a sine faded in and
+   320 × 240, both at 1.5 times), `!theme <gen1|gen2|hex|garden|scifi>` (at once), `!sounds <off|low|high>` (system sounds), `!tone [seconds [fade ms]]` (a 440 Hz square wave on the sound output, 2 s or up to 60; with a fade, a sine faded in and
    out), `!soundtest` (Devices > Sound > Test sound), `!key <UP|DOWN|LEFT|RIGHT|RED|YELLOW|BLUE|GREEN|START|SELECT|MENU>` (one press),
    `!dev <id> <on|off>` (switches a device, kept, as in Devices).
    On the FH1 board the serial console is the S3's own USB-C port, with two more: `!i2c` (lists every I2C address that
    answers, and sets MCP23017 #2 up if it answers only then), `!power` (the charger's CHRG and STDBY, read through
-   MCP23017 #2, and the battery's voltage and charge on GPIO4), `!l1r1` (whether L1 and R1 are pressed, read on MCP23017 #2), `!stick` (the stick's last reading as the device's x and y, 0-4095), `!lblink <lights> <times> <on> <off>`, `!lpattern <lights> <0-3>`, `!lcue <light> <delay> <window>` (the lights' timing, SDK 0.12; lights as `red,l1` or `all`; a cue's result goes to the log), `!readbench <file> [KB]` (reads a file through and gives the speed, to compare internal storage with the SD card), `!mcp` (both MCP23017s' ports, and the SD card-detect line on #1's GPB5),
+   MCP23017 #2, and the battery's voltage and charge on GPIO4), `!l1r1` (whether L1 and R1 are pressed, read on MCP23017 #2), `!stick` (the stick's last reading as the device's x and y, 0-4095, and through its filter: centre, steady values, keys), `!lblink <lights> <times> <on> <off>`, `!lpattern <lights> <0-3>`, `!lcue <light> <delay> <window>` (the lights' timing, SDK 0.12; lights as `red,l1` or `all`; a cue's result goes to the log), `!readbench <file> [KB]` (reads a file through and gives the speed, to compare internal storage with the SD card), `!mcp` (both MCP23017s' ports, and the SD card-detect line on #1's GPB5),
    `!sdtest <KB> [kHz [width [timeout ms [drive 0-3]]]]` (writes a file of that size to the SD card, reads it back and compares, with the speeds; a clock remounts the card with those settings first, until the next remount; -1 back to the board's own),
    `!imu` (the QMI8658's acceleration, rotation and temperature), `!rtc [set]` (the PCF8563's time beside the system's, in UTC; set: written from the system time, which the network time also does by itself),
    `!lights [auto | off | red yellow blue green l1 r1 ...]` (exactly those button lights on, or back to each lit while its button is held), `!ledhi [none | red yellow blue green ...]` (which face-button LEDs are lit by a high pin, their resistor to GND, the others by a low one, until the next boot; the default: all four), `!codec` (sets the ES8311 up again), `!codecclk bck|mck` (the codec's clock: made from BCK, the default, the MCK line then held
@@ -104,6 +104,13 @@ buttons, or remotely):
   - **Keyboard:** arrows or WASD; J = red, K = yellow, U = blue, I = green; Enter = Start; Space = Select; M = Menu; Q = L1, E = R1.
   - **Gamepad:** a pad connected to the PC works through the browser's standard mapping, with SNES positions. On a DualSense: Cross = yellow, Circle = red, Square = green, Triangle = blue, L1, R1, Create = Select, Options = Start, PS = Menu.
 - **`tools/keys.py`:** the same keys over the serial console.
+
+**Sticks** (the FH1's own and a controller's left stick) go through one filter (`components/fh1_core/stick.c`,
+after E-OS's): the centre is taken from the first reading and followed slowly while the stick rests (up to 50 units
+of drift), small moves are smoothed on the FH1's stick (a flick passes whole), a round dead zone keeps the resting
+stick at 0, and the direction keys come by angle in eight sectors (diagonals give two), each held a little past its
+edge, pressed at 45 % of the way and let go under 27 % (a controller: 300 and 200 of 512). Teste de tela's stick
+mode and `!stick` show the readings before and after it; `tools/sticktest.c` checks it on a computer.
 
 | Button | Does |
 |---|---|
@@ -315,11 +322,12 @@ A file or a firmware arriving shows in a **notice window** in the middle of the 
 picture too): the theme's own window, with its frame, opening, decorations and motes, the file's icon and name and
 a progress bar.
 
-**System sounds** ("System sounds" beside "Theme", off at first): a short sound for moving, choosing, going back, a
+**System sounds** ("System sounds" beside "Theme": off, low or high; off at first): a short sound for moving, choosing, going back, a
 message or question, a notice and a window opening, in the theme's voice: soft pulse-wave blips with Gen, crisp square-wave ticks
 and a two-tone warning with Hex, wooden marimba notes and birdsong with Garden (leaves rustle as a window opens),
 clicks, sweeps and chimes with Command (a clack, a servo's whine and a clack as a window builds). The UI makes them in memory (`components/fh1_ui/ui_sound.c`) and plays them
-through the apps' sound mixer, under the sound volume.
+through the apps' sound mixer, under the sound volume. Games use the same voice for their events (start, pause, a
+score, a win...: `fh1_sound`, SDK 0.15), whatever the setting.
 
 ## Start and restart
 

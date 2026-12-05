@@ -8,6 +8,8 @@
 //   half    the top half scrolling, the bottom still: a scrolling playfield under a still panel
 //   tear    white bars sweeping across a dark screen, a screen's width in about half a second: where a frame reached
 //           the panel while it was redrawing itself, a bar shows a step (tearing; film it at 240 fps to see)
+//   stick   player 1's left stick around the firmware's filter (fh1_pad_stick): the readings as they came (a grey
+//           trail), the centre it follows (blue), the steady point games get (yellow), the numbers and the keys
 // A line at the bottom shows the pattern, the frames a second the app reaches and its drawing time.
 //
 // The app asks for frames every 10 ms (the firmware's shortest period), so the rate it reaches is the board's own
@@ -25,8 +27,8 @@
 
 #define RGB(r, g, b) (uint16_t)((((r) & 0xf8) << 8) | (((g) & 0xfc) << 3) | ((b) >> 3))
 
-enum { M_CARD, M_MOTION, M_SPRITES, M_HALF, M_TEAR, MODES };
-static const char *const s_names[MODES] = { "card", "motion", "sprites", "half", "tear" };
+enum { M_CARD, M_MOTION, M_SPRITES, M_HALF, M_TEAR, M_STICK, MODES };
+static const char *const s_names[MODES] = { "card", "motion", "sprites", "half", "tear", "stick" };
 
 static int s_mode = M_CARD;
 static uint32_t s_t;                 // ms since the pattern started
@@ -131,6 +133,49 @@ static void draw_half(uint16_t *px, int w, int h, uint32_t f)
     }
 }
 
+// The stick: a square for -512..511 on each axis, the last 64 raw readings as a trail.
+#define TRAIL 64
+static int16_t s_trail[TRAIL][2];
+static int s_trail_n;
+
+static void dot(uint16_t *px, int w, int h, int x, int y, int r, uint16_t c) { rect(px, w, h, x - r, y - r, 2 * r + 1, 2 * r + 1, c); }
+
+static void draw_stick(uint16_t *px, int w, int h)
+{
+    rect(px, w, h, 0, 0, w, h, RGB(16, 18, 26));
+    const int size = (h - 40 < w - 150 ? h - 40 : w - 150), x0 = 8, y0 = 8;
+#define SX(v) (x0 + ((v) + 512) * size / 1024)
+#define SY(v) (y0 + ((v) + 512) * size / 1024)
+    rect(px, w, h, x0, y0, size, size, RGB(30, 34, 48));
+    rect(px, w, h, x0, y0 + size / 2, size, 1, RGB(70, 76, 100));
+    rect(px, w, h, x0 + size / 2, y0, 1, size, RGB(70, 76, 100));
+    fh1_pad_stick_t st;
+    if (!fh1_pad_stick(0, &st)) {
+        fh1_px_text(px, w, h, x0 + size + 10, y0, "no stick", 0xffffff, 1);
+        return;
+    }
+    s_trail[s_trail_n % TRAIL][0] = st.raw_x, s_trail[s_trail_n % TRAIL][1] = st.raw_y;
+    s_trail_n++;
+    for (int i = 0; i < TRAIL && i < s_trail_n; i++) dot(px, w, h, SX(s_trail[i][0]), SY(s_trail[i][1]), 0, RGB(150, 150, 160));
+    dot(px, w, h, SX(st.raw_x), SY(st.raw_y), 1, RGB(230, 230, 240));
+    rect(px, w, h, SX(st.centre_x) - 5, SY(st.centre_y), 11, 1, RGB(90, 150, 255));
+    rect(px, w, h, SX(st.centre_x), SY(st.centre_y) - 5, 1, 11, RGB(90, 150, 255));
+    dot(px, w, h, SX(st.centre_x + st.x), SY(st.centre_y + st.y), 3, RGB(250, 210, 60));
+#undef SX
+#undef SY
+    char l[40];
+    const int tx = x0 + size + 10;
+    snprintf(l, sizeof(l), "raw    %4d %4d", st.raw_x, st.raw_y);
+    fh1_px_text(px, w, h, tx, y0, l, 0xe6e6f0, 1);
+    snprintf(l, sizeof(l), "centre %4d %4d", st.centre_x, st.centre_y);
+    fh1_px_text(px, w, h, tx, y0 + 14, l, 0x5a96ff, 1);
+    snprintf(l, sizeof(l), "out    %4d %4d", st.x, st.y);
+    fh1_px_text(px, w, h, tx, y0 + 28, l, 0xfad23c, 1);
+    snprintf(l, sizeof(l), "keys   %s%s%s%s", st.keys & (1u << FH1_KEY_LEFT) ? "L " : "", st.keys & (1u << FH1_KEY_RIGHT) ? "R " : "",
+             st.keys & (1u << FH1_KEY_UP) ? "U " : "", st.keys & (1u << FH1_KEY_DOWN) ? "D" : "");
+    fh1_px_text(px, w, h, tx, y0 + 42, l, 0xffffff, 1);
+}
+
 static void set_mode(int m)
 {
     s_mode = (m % MODES + MODES) % MODES;
@@ -193,6 +238,7 @@ static int frame(uint16_t *px, int w, int h, uint32_t dt, void *user)
     case M_SPRITES: draw_sprites(px, w, h, s_t); break;
     case M_HALF: draw_half(px, w, h, f); break;
     case M_TEAR: draw_tear(px, w, h, s_t); break;
+    case M_STICK: draw_stick(px, w, h); break;
     }
     const uint32_t draw = fh1_millis() - t0;
     s_t += dt;

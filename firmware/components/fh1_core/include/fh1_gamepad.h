@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "fh1_stick.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -84,6 +85,10 @@ void fh1_gamepad_set_colour(int handle, uint32_t rgb);
 void fh1_gamepad_set_keys(int handle, uint32_t keys);      // the keys held now, 1 << fh1_key_t
 void fh1_gamepad_set_state(int handle, const fh1_pad_state_t *st);   // everything (keys included)
 void fh1_gamepad_set_ops(int handle, const fh1_gamepad_ops_t *ops, void *ctx);
+// The left stick before and after its filter (fh1_stick.h), from a source that filters it: for tests and
+// calibration (Teste de tela, !stick). lx and ly in the state are already the filtered x and y.
+void fh1_gamepad_set_stick(int handle, const fh1_stick_info_t *st);
+bool fh1_gamepad_stick(const char *id, fh1_stick_info_t *out);   // false: no such gamepad, or not filtered
 
 // For the interface: the connected gamepads, and who plays with each.
 int fh1_gamepad_count(void);

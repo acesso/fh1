@@ -94,7 +94,7 @@ static void tone_task(void *arg)
 }
 
 // Serial console commands: !wifi [<ssid> <password>], !bl <percent>, !mode <native|fh1>, !theme <gen1|gen2|hex|...> (at once),
-// !sounds <on|off>, !tone [s], !key <name>, !soundtest, !dev <id> <on|off> (a device switched, kept), and the board's own (the FH1: !i2c, !power)
+// !sounds <off|low|high>, !tone [s], !key <name>, !soundtest, !dev <id> <on|off> (a device switched, kept), and the board's own (the FH1: !i2c, !power)
 // The lights' timing (fh1_apps/lights.c, the SDK's): for the dev commands below.
 void fh1_lights_blink(uint32_t lights, int times, int on_ms, int off_ms);
 void fh1_lights_pattern(uint32_t lights, int pattern);
@@ -135,9 +135,9 @@ static void on_command(const char *line)
         fh1_settings_set_str("display", "mode", ssid);
         ESP_LOGI(TAG, "screen mode %s, restarting", ssid);
         fh1_system_restart();
-    } else if (sscanf(line, "sounds %3s", ssid) == 1) {
-        fh1_ui_set_sounds(strcmp(ssid, "on") == 0);
-        ESP_LOGI(TAG, "system sounds %s", fh1_ui_sounds() ? "on" : "off");
+    } else if (sscanf(line, "sounds %4s", ssid) == 1) {             // off, low, high (on: high)
+        fh1_ui_set_sound_level(!strcmp(ssid, "low") ? 1 : !strcmp(ssid, "high") || !strcmp(ssid, "on") ? 2 : 0);
+        ESP_LOGI(TAG, "system sounds %s", (const char *[]){ "off", "low", "high" }[fh1_ui_sound_level()]);
     } else if (sscanf(line, "theme %15s", ssid) == 1) {
         static char theme[16];                  // read by the UI task, after this returns
         strlcpy(theme, ssid, sizeof(theme));
@@ -196,7 +196,7 @@ static void on_command(const char *line)
         fh1_sd_selftest(pct, sd_khz, sd_width, sd_tmo, sd_drive);
     } else if (fh1_board_command(line)) {
     } else {
-        ESP_LOGW(TAG, "unknown command: %s (try: !wifi <ssid> <password>, !bl <percent>, !mode <native|fh1>, !theme <gen1|gen2|hex|garden|scifi>, !sounds <on|off>)", line);
+        ESP_LOGW(TAG, "unknown command: %s (try: !wifi <ssid> <password>, !bl <percent>, !mode <native|fh1>, !theme <gen1|gen2|hex|garden|scifi>, !sounds <off|low|high>)", line);
     }
 }
 

@@ -283,13 +283,11 @@ static br_t *add_known(const ble_addr_t *addr)
 
 // ── The system keys and players: a controller's state as FH1 keys ──
 
-static uint32_t keys_of(const fh1b_pad_t *p, uint8_t *stick)
+// stick: the left stick through its filter (fh1_stick.h): its keys are the D-pad's too.
+static uint32_t keys_of(const fh1b_pad_t *p, const fh1_stick_info_t *stick)
 {
-    // The stick as a D-pad, with hysteresis (state per controller).
-    const bool was_l = *stick & 1, was_r = *stick & 2, was_u = *stick & 4, was_d = *stick & 8;
-    const bool sl = p->lx < (was_l ? -200 : -300), sr = p->lx > (was_r ? 200 : 300);
-    const bool su = p->ly < (was_u ? -200 : -300), sd = p->ly > (was_d ? 200 : 300);
-    *stick = sl | sr << 1 | su << 2 | sd << 3;
+    const bool sl = stick->keys & FH1_STICK_LEFT, sr = stick->keys & FH1_STICK_RIGHT;
+    const bool su = stick->keys & FH1_STICK_UP, sd = stick->keys & FH1_STICK_DOWN;
     uint32_t k = 0;
     if ((p->dpad & FH1B_DPAD_UP) || su) k |= 1u << FH1_KEY_UP;
     if ((p->dpad & FH1B_DPAD_DOWN) || sd) k |= 1u << FH1_KEY_DOWN;
@@ -327,12 +325,20 @@ static void on_input(br_t *b, const uint8_t *buf, int n)
         portEXIT_CRITICAL(&s_mux);
     }
     b->last_seq = in->seq;
-    static uint8_t sticks[FH1_BRIDGES_KNOWN][FH1B_MAX_DEVICES];
+    // Each controller's left stick made steady (fh1_stick.h), afresh for each gamepad it becomes.
+    typedef struct { fh1_stick_t f; int h; } stick_t;
+    static stick_t sticks[FH1_BRIDGES_KNOWN][FH1B_MAX_DEVICES];
     const uint32_t t = now_ms();
     for (int i = 0; i < count; i++) {
         const fh1b_pad_t *p = &in->pad[i];
         if (p->id >= FH1B_MAX_DEVICES || b->pad[p->id] < 0) continue;
-        fh1_pad_state_t st = { .keys = keys_of(p, &sticks[b - s_br][p->id]), .lx = p->lx, .ly = p->ly, .rx = p->rx,
+        stick_t *sf = &sticks[b - s_br][p->id];
+        if (sf->h != b->pad[p->id] + 1) {                      // + 1: 0 is never set
+            fh1_stick_init(&sf->f, &fh1_stick_pad, false);
+            sf->h = b->pad[p->id] + 1;
+        }
+        const fh1_stick_info_t *sti = fh1_stick_update(&sf->f, p->lx, p->ly, t);
+        fh1_pad_state_t st = { .keys = keys_of(p, sti), .lx = sti->x, .ly = sti->y, .rx = p->rx,
                                .ry = p->ry, .l2 = p->l2, .r2 = p->r2, .time_ms = t };
         // Bluepad32's buttons are positional with A at the bottom, as ours.
         st.buttons = p->buttons & 0x3ff;
@@ -347,6 +353,7 @@ static void on_input(br_t *b, const uint8_t *buf, int n)
         memcpy(st.gyro, p->gyro, sizeof(st.gyro));
         memcpy(st.accel, p->accel, sizeof(st.accel));
         fh1_gamepad_set_state(b->pad[p->id], &st);
+        fh1_gamepad_set_stick(b->pad[p->id], sti);
     }
 }
 

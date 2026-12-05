@@ -170,6 +170,20 @@ bool fh1_pad_info(int player, char *name, size_t n, uint32_t *rgb, bool *motion)
     return true;
 }
 
+bool fh1_pad_stick(int player, fh1_pad_stick_t *out)
+{
+    fh1_gamepad_info_t g;
+    fh1_stick_info_t s;
+    if (!out || np_remote(player) || !pad_of(player, &g) || !fh1_gamepad_stick(g.id, &s)) return false;
+    *out = (fh1_pad_stick_t){ .raw_x = s.raw_x, .raw_y = s.raw_y, .centre_x = s.centre_x, .centre_y = s.centre_y,
+                              .x = s.x, .y = s.y };
+    if (s.keys & FH1_STICK_LEFT) out->keys |= 1u << FH1_KEY_LEFT;
+    if (s.keys & FH1_STICK_RIGHT) out->keys |= 1u << FH1_KEY_RIGHT;
+    if (s.keys & FH1_STICK_UP) out->keys |= 1u << FH1_KEY_UP;
+    if (s.keys & FH1_STICK_DOWN) out->keys |= 1u << FH1_KEY_DOWN;
+    return true;
+}
+
 bool fh1_pad_rumble(int player, int weak, int strong, int ms)
 {
     fh1_gamepad_info_t g;
@@ -911,6 +925,7 @@ static const struct esp_elfsym s_sdk_syms[] = {
     ESP_ELFSYM_EXPORT(fh1_sfx_stream_pause),
     ESP_ELFSYM_EXPORT(fh1_sfx_stream_flush),
     ESP_ELFSYM_EXPORT(fh1_sfx_stream_close),
+    ESP_ELFSYM_EXPORT(fh1_sound),           // SDK 0.15
     ESP_ELFSYM_EXPORT(fh1_keep_awake),
     ESP_ELFSYM_EXPORT(fh1_pad_style),
     ESP_ELFSYM_EXPORT(fh1_px_key),
@@ -957,6 +972,7 @@ static const struct esp_elfsym s_sdk_syms[] = {
     ESP_ELFSYM_EXPORT(fh1_pad_info),
     ESP_ELFSYM_EXPORT(fh1_pad_motion),
     ESP_ELFSYM_EXPORT(fh1_pad_rumble),
+    ESP_ELFSYM_EXPORT(fh1_pad_stick),       // SDK 0.15
     ESP_ELFSYM_EXPORT(fh1_pad_hold_keys),
     ESP_ELFSYM_EXPORT(fh1_canvas),
     ESP_ELFSYM_EXPORT(fh1_canvas_fill),
@@ -995,6 +1011,10 @@ static const struct esp_elfsym s_sdk_syms[] = {
     ESP_ELFSYM_EXPORT(fh1_lights_blink), ESP_ELFSYM_EXPORT(fh1_lights_pattern), ESP_ELFSYM_EXPORT(fh1_lights_sequence),
     ESP_ELFSYM_EXPORT(fh1_lights_cue), ESP_ELFSYM_EXPORT(fh1_lights_cue_result), ESP_ELFSYM_EXPORT(fh1_lights_cue_cancel),
     ESP_ELFSYM_EXPORT(fh1_lights_shown),
+    // SDK 0.15: more of the maths ported games use
+    ESP_ELFSYM_EXPORT(fmodf), ESP_ELFSYM_EXPORT(ceilf), ESP_ELFSYM_EXPORT(roundf), ESP_ELFSYM_EXPORT(lroundf),
+    ESP_ELFSYM_EXPORT(tanf), ESP_ELFSYM_EXPORT(acosf), ESP_ELFSYM_EXPORT(atanf), ESP_ELFSYM_EXPORT(expf),
+    ESP_ELFSYM_EXPORT(logf), ESP_ELFSYM_EXPORT(powf), ESP_ELFSYM_EXPORT(hypotf),
     // SDK 0.14: listing a folder (a player's videos)
     ESP_ELFSYM_EXPORT(opendir), ESP_ELFSYM_EXPORT(readdir), ESP_ELFSYM_EXPORT(closedir),
     ESP_ELFSYM_END

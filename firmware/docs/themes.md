@@ -103,10 +103,13 @@ A new look should stay near Garden and Command.
 
 ## Sounds
 
-`ui_sound(voice, event)` plays one of `UI_SND_MOVE`, `SELECT`, `BACK`, `ALERT`, `NOTE` and `OPEN` (a window
-opening; only Garden and Command have it). A voice is a `case` in `make_set()` in `ui_sound.c`, built from
-`tone`, `ping`, `marimba`, `sweep`, `noise` and `silence`, at 22050 Hz, 16-bit, up to one second each. Keep them
-short (moves under 20 ms, choices under 150 ms) and quieter than games (amplitude 0.1 to 0.3).
+`ui_sound(voice, event)` plays one of the interface's sounds: `UI_SND_MOVE`, `SELECT`, `BACK`, `ALERT`, `NOTE`
+and `OPEN` (a window opening; only Garden and Command have it), when the system sounds' setting is low (volume 90)
+or high (200). The games' events (`UI_SND_START` ... `ERROR`, the SDK's `fh1_sound`: see `sdk.md`) are tunes
+written once as notes (`T_*` in `ui_sound.c`) and played by each voice's `note()`; an app's play whatever the
+setting. A voice is a `case` in `render()` in `ui_sound.c`, built from `tone`, `ping`, `marimba`, `sweep`, `noise`
+and `silence`, at 22050 Hz, 16-bit, up to two seconds each, each made the first time it plays. Keep the
+interface's short (moves under 20 ms, choices under 150 ms) and quieter than games (amplitude 0.1 to 0.3).
 
 ## Adding a theme
 
@@ -115,10 +118,11 @@ short (moves under 20 ms, choices under 150 ms) and quieter than games (amplitud
    cursor, mote), and its case in each `look_*` entry point. Copy its palette into `tools/lookpreview.c`.
 3. Iterate with `tools/lookpreview.c`: look at the three windows at 3x, then the opening strip. Zoom in on the
    corners and the title plate, pixel by pixel.
-4. With a new voice: add `UI_VOICE_*` to `ui_priv.h` and its sounds to `ui_sound.c`.
+4. With a new voice: add `UI_VOICE_*` to `ui_priv.h`, its sounds to `render()` and its instrument to `note()`
+   in `ui_sound.c`.
 5. Build for the FH1 board, run it in the native simulator and screenshot (`--tft-png`):
    - every state: the menus, a window in focus over one out of focus, a message, a question;
    - the Temas app, switching to the theme and away from it (the widgets must follow);
    - the opening, by stopping the run at times 100 ms apart;
-   - the sounds, by recording `--wav` with `!sounds on` and checking each key press makes one.
+   - the sounds, by recording `--wav` with `!sounds high` and checking each key press makes one.
 6. Check Poke Gen1 still matches its reference screenshot pixel for pixel, and measure the cost (above).

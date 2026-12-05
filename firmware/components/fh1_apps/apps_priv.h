@@ -18,7 +18,8 @@ typedef struct {
     uint8_t nuses;
     char uses[FH1_USES_MAX][48];       // an app's asset packages ("uses")
 } fh1_manifest_t;
-void sfx_shutdown(void);                   // sfx.c: every sound stopped, the mixer ended (the app is going)
+void sfx_shutdown(void);                   // sfx.c: the app's sounds stopped, the mixer ended (the app is going)
+int sfx_play_system(const int16_t *pcm, uint32_t frames, uint32_t rate, uint8_t volume);   // firmware samples: kept past an unload
 
 // pkg.c
 esp_err_t pkg_manifest_parse(const char *json, fh1_manifest_t *m, char *err, size_t n);

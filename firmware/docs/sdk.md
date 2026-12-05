@@ -33,7 +33,7 @@ build/<name>.app.elf  ──tools/fpk.py pack──▶  <id>_<version>.fpk  (man
   `/sd/apps/<id>/` when an SD card is in (it holds far more and reads about half again as fast: 10 MB/s against
   6.7 MB/s on the FH1), else `/int/apps/<id>/`; a copy on the other medium is removed. Listed in the APPS menu; the
   apps on a card show while it is in. `fh1_app_dir()` gives the app its folder, wherever it is.
-- **Versions:** `FH1_SDK_MAJOR.FH1_SDK_MINOR` (now 0.14). A minor version only adds functions; a major one
+- **Versions:** `FH1_SDK_MAJOR.FH1_SDK_MINOR` (now 0.15). A minor version only adds functions; a major one
   means rebuilding apps. The installer refuses an app built for another major, or for a newer minor than the
   firmware has. The table of what each version added is in [`PLAN.md`](../PLAN.md) ("App packages").
 
@@ -43,7 +43,7 @@ build/<name>.app.elf  ──tools/fpk.py pack──▶  <id>_<version>.fpk  (man
 | [`apps/packages/duel`](../apps/packages/duel) | Duelo: a two-player game on the canvas, gamepads with motion, the players' avatars, network play |
 | [`apps/packages/taticas-da-ilha`](../apps/packages/taticas-da-ilha) | Táticas da Ilha: a full-screen tactics game, the isometric engine, art and sound packs, a PC host |
 | [`apps/packages/construcao-legal`](../apps/packages/construcao-legal) | Construção Legal: explore and build, alone or with friends in one world over the network, a PC host |
-| [`apps/packages/screentest`](../apps/packages/screentest) | Teste de tela: a test card and the screen's speed (patterns, frames a second), for `tools/fh1bench.py` ([`display-bench.md`](display-bench.md)) |
+| [`apps/packages/screentest`](../apps/packages/screentest) | Teste de tela: a test card and the screen's speed (patterns, frames a second), for `tools/fh1bench.py` ([`display-bench.md`](display-bench.md)); the stick around its filter (`fh1_pad_stick`) |
 | `tools/pkgbuild.sh` | Builds a package from scratch (art pack, ELF, symbol check, `.fpk`) |
 | `tools/fpk.py` | Packs, checks, lists and uploads packages |
 | `tools/elfcheck.py` | Checks that every symbol an app needs is exported |
@@ -162,6 +162,7 @@ and write `manifest.json`. An app that draws in loops sets `CONFIG_COMPILER_OPTI
 | Shoulder keys | `FH1_KEY_L1`, `FH1_KEY_R1` (the FH1's own and a controller's L1 and R1), `FH1_HINT_L1R1` (their chip for hints and `fh1_px_key`) | 0.11 |
 | Rumble | `fh1_pad_rumble(player, weak, strong, ms)`: a player's controller's two motors (0-255) for up to 5 s, on controllers that have them (through a bridge: DualSense, DualShock 4, Xbox, Switch Pro); false without one | 0.13 |
 | Sound stream | `fh1_sfx_stream_open(rate, buffer_ms)` / `_write` / `_room` / `_played` / `_volume` / `_pause` / `_flush` / `_close`: one long sound (a video's, a song's) fed from a ring in PSRAM, mixed with the sound effects; writes never wait, and `_played` is its clock. `fh1_keep_awake` (the screen stays lit while it plays). `opendir` / `readdir` / `closedir` | 0.14 |
+| System sounds | `fh1_sound(FH1_SND_*)`: a game's events (start, pause, score, win...) as short tunes in the theme's voice, the same in every app (the table below). `fh1_pad_stick` (the left stick before and after the firmware's filter: for tests and calibration). More maths: `fmodf ceilf roundf lroundf tanf acosf atanf expf logf powf hypotf` | 0.15 |
 
 The C library an app may use is listed at the top of `fh1_sdk.h`: memory, strings, formatted text, files
 (`fopen` ... `rename`), `qsort`, `rand`, time, and `sinf cosf sqrtf floorf atan2f fabsf asinf`. SDK 0.10 adds
@@ -197,7 +198,9 @@ controls (the face buttons, L1 and R1, the stick as the left one, the motion sen
 `fh1_pad_hold_keys` lets player 1's controller play instead of driving the menus; both are undone when the app
 unloads. `fh1_pad_style` says how player 1's controller shows its buttons (the FH1's coloured caps, an Xbox pad's
 letters in their colours, a Nintendo pad's letters, a PlayStation pad's shapes): ask again rather than keep it,
-as another controller can take player 1 over. `fh1_px_key` draws a key's icon in that style.
+as another controller can take player 1 over. `fh1_px_key` draws a key's icon in that style. Sticks come steady:
+the firmware finds and follows each left stick's centre, smooths the FH1's own, and keeps the resting stick at 0 (a
+round dead zone; `lx` and `ly` grow from 0 at its edge); `fh1_pad_stick` gives the readings around that filter.
 
 **Looks:** `fh1_user_look` gives a player's avatar as choices in the avatar editor's order (body, hair style,
 top, bottom, accessories as flags) and their colours, so a game can dress its own character as the player
@@ -222,6 +225,28 @@ Nothing is resent; 3 s of silence ends a guest or the session.
 **Saves and settings** go to `fh1_app_data_dir()`, player 1's user's folder: every user keeps their own. When
 another user takes player 1's controller over, the folder changes at the next call; a game that keeps progress
 in memory watches `fh1_user(0, ...)` and loads theirs. Uninstalling deletes the folder.
+
+**System sounds:** `fh1_sound(FH1_SND_*)` plays a game's event as a short tune in the voice of the theme in use
+(a pulse wave for the Poke themes, square waves for Hex, a marimba for Garden, gliding pulses for Command), the same
+tune in every app: a game sounds like the FH1 without sounds of its own, and changes voice with the theme. They play
+whatever the system sounds' setting says (that setting, off, low or high, is for the menus' sounds), under the
+sound volume, and keep playing after the app closes, so `FH1_SND_EXIT` can be the last thing it does.
+
+| Event | When |
+|---|---|
+| `FH1_SND_MOVE`, `_SELECT`, `_BACK` | A game's menus: the cursor moves, a choice is made, back or cancel (the interface's own sounds) |
+| `FH1_SND_ALERT`, `_NOTE`, `_OPEN` | Something needs the player now; a notice or a message; a panel opens (`_OPEN` is silent in the Poke and Hex voices) |
+| `FH1_SND_START` | A game, a round or a level starts |
+| `FH1_SND_PAUSE`, `_RESUME` | Paused; playing again |
+| `FH1_SND_EXIT` | Leaving the game |
+| `FH1_SND_SCORE` | Points, a coin, an item picked up |
+| `FH1_SND_LEVEL` | A level up, a level cleared, a new record |
+| `FH1_SND_WIN`, `_LOSE` | Won; lost or game over |
+| `FH1_SND_HIT` | A blow taken or dealt |
+| `FH1_SND_ERROR` | Not allowed, a wrong move |
+
+A game's own music and effects stay `fh1_sfx_play`'s; the samples are made in the firmware the first time each is
+played (a few milliseconds, once).
 
 ## Games: the isometric engine
 
@@ -410,8 +435,8 @@ Some apps need what the SDK does not offer. Then the firmware changes:
 1. **Add the function** to `fh1_sdk.h`, in a block for the next minor version, with its comment as its
    reference, and implement it in the firmware (usually `components/fh1_apps/run.c`).
 2. **Export it:** add `ESP_ELFSYM_EXPORT(name)` to `s_sdk_syms` in `run.c`.
-3. **Bump the version:** `FH1_SDK_MINOR` in `fh1_sdk.h`, `SDK` in `tools/fpk.py`, and the version table in
-   `PLAN.md`. Only add: changing or removing a function is a major version.
+3. **Bump the version:** `FH1_SDK_MINOR` in `fh1_sdk.h` (`tools/fpk.py` reads it from there) and the version
+   table in `PLAN.md`. Only add: changing or removing a function is a major version.
 4. **Build the firmware** (`tools/build-board.sh guition OUT_DIR` or the FH1's) and update the device over
    Wi-Fi (the web page's Firmware section), so its settings stay.
 5. **Propose it:** a branch from `main`, commits by area (`SDK: ...`, `Docs: ...`), and a pull request on GitHub

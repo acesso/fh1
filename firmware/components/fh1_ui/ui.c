@@ -70,6 +70,9 @@ static const theme_t s_themes[] = {
 };
 #define NTHEMES (sizeof(s_themes) / sizeof(s_themes[0]))
 static const theme_t *s_theme = &s_themes[0];
+
+// An app's event (fh1_sound), in the voice of the theme on now (read from the app's task: one pointer).
+void fh1_ui_event_sound(int what) { ui_sound_event(s_theme->voice, what); }
 #define HEX (s_theme->look == LOOK_HEX)
 #define FRAMED (s_theme->look >= LOOK_GARDEN)     // the frame is drawn by ui_look.c
 static uint32_t text_rgb(void) { return s_theme->text ? s_theme->text : s_theme->ink; }

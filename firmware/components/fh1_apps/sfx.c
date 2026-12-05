@@ -1,12 +1,14 @@
 // Sound effects for packaged apps (SDK 0.7): up to 8 sounds at once, mixed at 44.1 kHz by a task of its own on
 // core 0 and played through fh1_audio. The samples are the app's (in its memory); the mixer only reads them, so
-// every voice is stopped before the app is unloaded (sfx_shutdown). Its stack is 6 KB: the audio driver logs
+// its voices are stopped before the app is unloaded (sfx_shutdown); the system sounds (sfx_play_system: the
+// interface's, an app's fh1_sound) are the firmware's and play on. Its stack is 6 KB: the audio driver logs
 // (printf) from inside fh1_audio_write and fh1_audio_open, and 3 KB overflowed.
 // SDK 0.14 adds one stream: samples the app keeps writing into a ring here (a video's sound), mixed with the voices.
 #include <string.h>
 #include "fh1_sdk.h"
 #include "apps_priv.h"
 #include "fh1_audio.h"
+#include "fh1_ui.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -26,6 +28,7 @@ typedef struct {
     uint16_t volume;                   // 0..256
     uint32_t serial;                   // changes when the voice is reused (a pass's result is dropped then)
     bool on;
+    bool sys;                          // the firmware's samples (the system sounds): they outlive the app
 } voice_t;
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -172,7 +175,7 @@ static int ensure_task(void)
     return 0;
 }
 
-static int play(const int16_t *pcm, const uint8_t *pcm8, uint32_t frames, uint32_t rate, uint8_t volume)
+static int play(const int16_t *pcm, const uint8_t *pcm8, uint32_t frames, uint32_t rate, uint8_t volume, bool sys)
 {
     if (ensure_task() != 0) return -1;
     portENTER_CRITICAL(&s_mux);
@@ -187,19 +190,24 @@ static int play(const int16_t *pcm, const uint8_t *pcm8, uint32_t frames, uint32
                 k = i;
             }
     s_v[k] = (voice_t){ .pcm = pcm, .pcm8 = pcm8, .frames = frames, .pos = 0, .step = (uint32_t)(((uint64_t)rate << 16) / RATE),
-                        .volume = (uint16_t)(volume + (volume >> 7)), .serial = ++s_serial, .on = true };
+                        .volume = (uint16_t)(volume + (volume >> 7)), .serial = ++s_serial, .on = true, .sys = sys };
     portEXIT_CRITICAL(&s_mux);
     return k;
 }
 
 int fh1_sfx_play(const int16_t *pcm, uint32_t frames, uint32_t rate, uint8_t volume)
 {
-    return pcm && frames && rate ? play(pcm, NULL, frames, rate, volume) : -1;
+    return pcm && frames && rate ? play(pcm, NULL, frames, rate, volume, false) : -1;
+}
+
+int sfx_play_system(const int16_t *pcm, uint32_t frames, uint32_t rate, uint8_t volume)
+{
+    return pcm && frames && rate ? play(pcm, NULL, frames, rate, volume, true) : -1;
 }
 
 int fh1_sfx_play8(const uint8_t *pcm, uint32_t frames, uint32_t rate, uint8_t volume)
 {
-    return pcm && frames && rate ? play(NULL, pcm, frames, rate, volume) : -1;
+    return pcm && frames && rate ? play(NULL, pcm, frames, rate, volume, false) : -1;
 }
 
 void fh1_sfx_stop(int voice)
@@ -211,10 +219,27 @@ void fh1_sfx_stop(int voice)
     portEXIT_CRITICAL(&s_mux);
 }
 
-void fh1_sfx_stop_all(void)
+// The app's sounds; a system sound plays on (true when one does).
+static bool stop_app_voices(void)
 {
-    for (int k = 0; k < VOICES; k++) fh1_sfx_stop(k);
+    bool sys = false;
+    portENTER_CRITICAL(&s_mux);
+    for (int k = 0; k < VOICES; k++) {
+        if (s_v[k].on && s_v[k].sys) {
+            sys = true;
+            continue;
+        }
+        s_v[k].on = false;
+        s_v[k].serial = ++s_serial;
+    }
+    portEXIT_CRITICAL(&s_mux);
+    return sys;
 }
+
+void fh1_sfx_stop_all(void) { stop_app_voices(); }
+
+// SDK 0.15: a game's event in the system's voice (fh1_ui makes the samples, in the theme's voice).
+void fh1_sound(int what) { fh1_ui_event_sound(what); }
 
 bool fh1_sfx_playing(int voice)
 {
@@ -323,9 +348,9 @@ void fh1_sfx_stream_close(void)
 
 void sfx_shutdown(void)
 {
-    fh1_sfx_stop_all();
+    const bool sys = stop_app_voices();   // a system sound (an app's goodbye) plays on: the mixer stays for it
     fh1_sfx_stream_close();
-    if (!s_task) return;
+    if (!s_task || sys) return;
     s_quit = true;
     // A pass reads the app's samples for at most a block: wait for the task to end (up to 100 ms).
     for (int i = 0; i < 20 && s_task; i++) vTaskDelay(pdMS_TO_TICKS(5));

@@ -275,6 +275,7 @@ last window closes, it is unloaded and its memory freed.
 | 0.12 | The lights' timing: `fh1_lights_blink`, `_pattern`, `_sequence`, `_cue` / `_cue_result` / `_cue_cancel`, `_shown` |
 | 0.13 | Rumble on the players' controllers: `fh1_pad_rumble` |
 | 0.14 | A sound stream (`fh1_sfx_stream_*`), keeping the screen awake (`fh1_keep_awake`), listing a folder (`opendir`, `readdir`, `closedir`) |
+| 0.15 | The system's sounds for a game's events: `fh1_sound(FH1_SND_*)`; the sticks' filter seen from apps: `fh1_pad_stick`; more maths (`fmodf`, `powf`, `expf`...) |
 
 **Limits.**
 - Apps run in the same address space as the firmware, with no isolation. A crashing app reboots the device, and the watchdog catches hangs.

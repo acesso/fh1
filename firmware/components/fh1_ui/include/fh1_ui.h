@@ -78,11 +78,15 @@ const char *fh1_ui_theme(void);
 void fh1_ui_set_theme(const char *id);
 
 // System sounds (moving, choosing, going back, an alert, a notice), in the theme's voice. The UI makes the samples;
-// whoever plays sound registers how (fh1_apps: its mixer). Off unless switched on; the choice is saved.
-typedef void (*fh1_ui_sound_fn)(const int16_t *pcm, uint32_t frames, uint32_t rate);
+// whoever plays sound registers how (fh1_apps: its mixer). Off, low or high (level 0, 1, 2); off at first; the choice
+// is saved.
+typedef void (*fh1_ui_sound_fn)(const int16_t *pcm, uint32_t frames, uint32_t rate, uint8_t volume);
 void fh1_ui_set_sound_fn(fh1_ui_sound_fn fn);
-bool fh1_ui_sounds(void);
-void fh1_ui_set_sounds(bool on);
+int fh1_ui_sound_level(void);
+void fh1_ui_set_sound_level(int level);
+// A game's event in the theme's voice, whatever the setting (an app's sounds are its own): what is the SDK's
+// FH1_SND_* (fh1_sound).
+void fh1_ui_event_sound(int what);
 
 // ── Windows ──
 typedef struct fh1_win fh1_win_t;

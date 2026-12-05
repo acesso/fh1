@@ -17,6 +17,8 @@ typedef struct {
     void *ctx;
     int16_t leds;                      // player LEDs as last set, -1 not yet
     uint32_t menu_since;               // when its Menu went down while it was not player 1's (ms), 0 none
+    fh1_stick_info_t stick;            // its left stick before and after the filter
+    bool has_stick;
 } pad_t;
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -192,6 +194,7 @@ int fh1_gamepad_add(const fh1_gamepad_info_t *info)
             s_pad[i].ops = NULL;
             s_pad[i].ctx = NULL;
             s_pad[i].leds = -1;
+            s_pad[i].has_stick = false;
             s_pad[i].order = s_next_order++;
         }
     }
@@ -281,6 +284,31 @@ void fh1_gamepad_set_ops(int h, const fh1_gamepad_ops_t *ops, void *ctx)
     portEXIT_CRITICAL(&s_mux);
     if (ops && ops->motion && motion) ops->motion(ctx, true);
     sync_leds();
+}
+
+void fh1_gamepad_set_stick(int h, const fh1_stick_info_t *st)
+{
+    if (h < 0 || h >= FH1_GAMEPADS_MAX) return;
+    portENTER_CRITICAL(&s_mux);
+    if (s_pad[h].used) {
+        s_pad[h].stick = *st;
+        s_pad[h].has_stick = true;
+    }
+    portEXIT_CRITICAL(&s_mux);
+}
+
+bool fh1_gamepad_stick(const char *id, fh1_stick_info_t *out)
+{
+    bool ok = false;
+    portENTER_CRITICAL(&s_mux);
+    for (int i = 0; i < FH1_GAMEPADS_MAX && !ok; i++) {
+        if (s_pad[i].used && s_pad[i].has_stick && strcmp(s_pad[i].info.id, id) == 0) {
+            *out = s_pad[i].stick;
+            ok = true;
+        }
+    }
+    portEXIT_CRITICAL(&s_mux);
+    return ok;
 }
 
 // The outputs of the gamepad with this id (under the lock: copied out).
