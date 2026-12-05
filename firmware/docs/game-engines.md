@@ -171,6 +171,34 @@ it can change without flashing firmware, then moved into the firmware once its A
   pack stay good. `fart_shrink` drops them. `ui_banner` writes a line too long for the screen in the small letters.
 - **Flags (`engine/flag.c`):** `flag_load` (a pack's `flag.0..`, `flag.key`), `flag_frame` (the frame at a time,
   `FLAG_MS` each), `flag_draw` (its cloth in any two colours, through `fart_map`): a team's, a realm's, a tower's.
+- **Mode 7 (`engine/mode7.c`):** a flat world seen from a camera above it (a road, a world map, a journey): the
+  ground is a map of colour numbers (a byte a cell) with a palette of up to 64 colours, walked row by row in fixed
+  point; a row callback may change the palette by distance (stripes that move), and the fog is mixed into the
+  palette once a row. `m7_floor` (RGB565), `m7_floor8` (256 colours), `m7_sky` (a gradient and hills that turn with
+  the camera), `m7_project` (a ground point on the screen: its scale and distance), `m7_sprite` (a picture standing
+  on the ground, scaled and fogged; far ones first).
+- **Wireframe 3D (`engine/w3d.c`):** vectors, a camera that yaws and pitches, projection, meshes as vertices and
+  edges drawn through the game's line function (lines cut at the near plane), `w3_seg_dist2` (a fast shot against a
+  target, whatever the frame rate). After E-OS's wireframe game (MIT, `engine/LICENSE-EOS`).
+- **A small canvas (`engine/lowres.c`):** games drawn at a low resolution (ported from 160 x 128 handhelds): pixels,
+  lines (cut at the canvas's edges or the clip first, so a line from far off still draws its visible part),
+  rectangles, circles, triangles, a 3 x 5 font, a clip; `lr_show` puts it on the screen doubled (160 x 120
+  fills 320 x 240), sharp text drawn after it at the screen's resolution.
+- **Tones (`engine/tone.c`):** a buzzer's notes for ported games: `tone_play(hz, ms)`, `tone_slide`, `tone_melody`
+  (a table of notes as one sound), square, pulse, triangle or noise, made at 22050 Hz into PSRAM and played on the
+  SDK's mixer; the same note asked again plays the same samples (32 kept).
+- **Arcade (`engine/arcade.c`):** what arcade games share: `arcade_pause_*` (Continue, Restart, Leave over the dimmed
+  frame), `arcade_end_draw` (a run's end: title, stats, score, the user's best, again or leave), `arcade_score` (player
+  1's user's eight best runs, in their saved state `arcade`: a new best, a place in the table), `arcade_records_draw`;
+  `arcade_init` makes the engine's menus sound as the system (`ui_sound` to `fh1_sound`, SDK 0.15). `arcade_kind`
+  (`ARCADE_TIME`) makes the table times in milliseconds, less being better, shown as m:ss.cc (`arcade_format`):
+  laps, runs against the clock.
+- **The PC host (`engine/host/`):** one harness for full-screen games: `host.c` stubs the SDK (the firmware's font,
+  its mixer into `audio.wav`, saves per user, light cues, a stick), runs a script (keys, waits, shots, users, the
+  game's own commands through `host_command`; `expect-sound` checks a system sound played) and stops on a write
+  outside the frame buffer. A package's `host/Makefile` names its sources and the engine files it uses and includes
+  `host.mk`; `sheet.py` puts a run's shots side by side. `engine/host/demo` shows every feature above
+  (`demo/run.sh`).
 - **Output:** one binary pack in the package's `assets/`, and preview sheets (PNG) to check by eye.
 - **Sources** are in the repository's `assets/packs/<pack>/` (the repository is private), each pack as its
   author ships it, extracted. The downloaded archives and sheets stay out of the repository: anything else at

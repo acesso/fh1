@@ -1,0 +1,55 @@
+# Mode 7: a ring road from a few cameras
+scene mode7
+cam 32 96 0 12
+wait 2
+shot m7-a-start
+cam 120 256 0 12
+wait 2
+shot m7-b-on-road
+cam 256 140 90 12
+wait 2
+shot m7-c-turned
+cam 256 140 135 40
+wait 2
+shot m7-d-high
+cam 256 400 -90 6
+wait 2
+shot m7-e-low
+# wireframe: three meshes, a line through the near plane
+scene w3d
+wait 20
+shot w3d
+scene lowres
+wait 2
+shot lowres
+# tones: a beep, the same again (cached), a melody
+tone 880 100
+tone 880 100
+melody
+wait 40
+# arcade: the pause menu (moves, a choice), scores per user, the end box, the records
+scene pause
+wait 2
+expect-sound PAUSE
+shot pause
+key DOWN
+shot pause-down
+key RED
+expect-sound SELECT
+score 1200
+score 800
+score 3400
+scene end
+wait 30
+shot end-best
+score 100
+scene end
+wait 2
+shot end-plain
+scene records
+wait 2
+shot records
+user avi
+scene records
+wait 2
+shot records-other-user
