@@ -109,6 +109,7 @@ Future ideas and pending work; each leaves this list when it lands.
 | `hardware/open-questions.md` | Decisions, and the questions still open |
 | `firmware/PLAN.md` | Firmware design: boards, devices, interface, packages, emulators, music, bridge, users |
 | `firmware/docs/sdk.md` | The SDK guide: writing apps and games for the FH1, the isometric engine, testing, limits |
+| `firmware/docs/videos.md` | Vídeos, the video player: making videos on a computer (`fh1video.py`), the .fhv file, picture and sound in step, testing on the PC |
 | `firmware/docs/doom.md` | Doom (PrBoom) as a package: its WAD from the SD card or over the network, how it runs, its speed, development |
 | `firmware/docs/construcao-legal.md` | Construção Legal, the exploration (and building) game: its world, friends in one world over the network, sounds, drawing, development |
 | `firmware/` | The firmware (ESP-IDF v6.1): build, flash and app notes in `firmware/README.md` |

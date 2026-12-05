@@ -1,0 +1,9 @@
+# A slow decoder (60 ms a frame, at 29.97 fps): frames are dropped, the ones shown stay in step.
+decode 60
+key RED
+wait 8000
+sync 40
+cmd stats
+key RIGHT
+wait 3000
+sync 40

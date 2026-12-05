@@ -1,0 +1,26 @@
+# NTSC 4:3 (29.97 fps, full screen, list entry 0): pause holds the picture and the time; stop and come back to it.
+decode 25
+key RED
+wait 4000
+sync 35
+key RED
+expect asleep
+shot pause-1
+wait 3000
+shot pause-2
+key RED
+expect awake
+wait 3000
+sync 35
+key YELLOW
+expect list
+shot pause-list
+key RED
+expect playing
+wait 300
+shot pause-again
+wait 2000
+sync 35
+key YELLOW
+key YELLOW
+expect ended

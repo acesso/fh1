@@ -1,0 +1,10 @@
+{
+  "id": "videos",
+  "publisher": "org.fh1",
+  "name": "Vídeos",
+  "version": "0.1.0",
+  "sdk": "0.14",
+  "entry": "app.elf",
+  "needs": ["DISPLAY"],
+  "wants": ["SD", "AUDIO_OUT"]
+}

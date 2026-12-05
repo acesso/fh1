@@ -1,0 +1,40 @@
+# Teste de sincronia (24 fps, 16:9, list entry 2) from the start: in step while playing, after every kind of jump,
+# with the volume changed; then to the end and back to the list, where it starts again from the start.
+decode 25
+key DOWN
+key DOWN
+shot sync-list
+key BLUE
+expect playing
+expect awake
+wait 5000
+sync 35
+key RIGHT
+wait 3000
+shot sync-right
+sync 35
+key LEFT
+wait 2000
+sync 35
+key R1
+wait 2000
+sync 35
+key L1
+wait 2000
+sync 35
+hold RIGHT 1800
+wait 2000
+sync 35
+key UP
+shot sync-volume
+key DOWN
+key DOWN
+key BLUE
+wait 1000
+shot sync-no-bar
+key BLUE
+shot sync-bar
+wait 110000
+expect list
+expect asleep
+shot sync-ended

@@ -1,0 +1,15 @@
+# Sem som, pequeno (160 x 120, no sound, list entry 1): the clock is the millisecond count; pause, jumps, the end.
+decode 10
+cmd play 1
+wait 3000
+shot silent-3s
+cmd stats
+key RED
+wait 2000
+shot silent-paused
+key RED
+key RIGHT
+wait 2000
+shot silent-right
+wait 10000
+expect list

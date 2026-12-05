@@ -1,0 +1,16 @@
+# A card far too slow (100 KB/s) for a while: the sound runs dry and comes back; nothing breaks.
+decode 25
+card 10000
+key DOWN
+key DOWN
+key RED
+wait 3000
+sync 35
+card 100
+wait 6000
+cmd stats
+sync
+card 10000
+wait 3000
+sync 35
+cmd stats
