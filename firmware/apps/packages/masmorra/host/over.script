@@ -1,0 +1,24 @@
+# Dying: the dragon's floor with one point of life left, standing still; the end box (the save gone, floor 3 a
+# record); again: a new game; then the title
+seed 5
+key RED
+dev floor 3
+dev hp 1
+ms 20000
+expect-sound LOSE
+dev log
+wait 1
+shot game-over
+ms 700
+key RED
+ms 300
+dev log
+wait 1
+key START
+key DOWN
+key DOWN
+key RED
+ms 100
+dev log
+wait 1
+shot title

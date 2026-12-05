@@ -1,0 +1,10 @@
+# The title, the records box, leaving
+wait 10
+shot title
+key BLUE
+expect-sound OPEN
+shot records
+key RED
+expect-sound BACK
+key YELLOW
+expect-sound EXIT

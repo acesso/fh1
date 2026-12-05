@@ -1,0 +1,12 @@
+# The title: the cube turning, the records box, leaving
+wait 10
+shot title
+ms 700
+shot title-turned
+key BLUE
+expect-sound OPEN
+shot records
+key RED
+expect-sound BACK
+key YELLOW
+expect-sound EXIT

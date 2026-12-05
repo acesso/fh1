@@ -1,0 +1,13 @@
+# The last wave (three inferno bosses), played by itself with money to spare and the castle unharmed: the victory
+key RED
+dev wave 45
+dev money 3000
+dev god
+dev auto
+ms 12000
+shot bosses
+ms 50000
+expect-sound WIN
+dev log
+wait 1
+shot victory

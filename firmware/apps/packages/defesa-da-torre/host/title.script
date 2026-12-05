@@ -1,0 +1,22 @@
+# The title, the records box, choosing a map (3, then back), leaving
+wait 10
+shot title
+key BLUE
+expect-sound OPEN
+shot records
+key RED
+expect-sound BACK
+key GREEN
+expect-sound OPEN
+key RIGHT
+key RIGHT
+shot select-3
+key RIGHT
+key RIGHT
+key RIGHT
+key RIGHT
+shot select-7
+key YELLOW
+expect-sound BACK
+key YELLOW
+expect-sound EXIT

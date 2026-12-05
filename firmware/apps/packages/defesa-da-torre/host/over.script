@@ -1,0 +1,30 @@
+# Losing: no towers, one point of castle left, the first runner through; the end box; again; then a game from
+# map 4, left half way: not a record (from map 1 only)
+key RED
+dev hp 1
+key GREEN
+ms 35000
+expect-sound LOSE
+dev log
+wait 1
+shot game-over
+ms 700
+key RED
+ms 300
+dev log
+wait 1
+key START
+key DOWN
+key DOWN
+key RED
+dev level 4
+wait 1
+dev log
+wait 1
+shot level-4
+key START
+key DOWN
+key DOWN
+key RED
+dev log
+wait 1

@@ -1,0 +1,10 @@
+{
+  "id": "ataque-galactico",
+  "publisher": "org.fh1",
+  "name": "Ataque Galáctico",
+  "version": "0.1.0",
+  "sdk": "0.15",
+  "entry": "app.elf",
+  "needs": [],
+  "wants": []
+}

@@ -43,6 +43,7 @@ Future ideas and pending work; each leaves this list when it lands.
 - **Theme and sound packages:** themes and voices as installable packages (the palette, the look's pictures as
   art, the sounds as a bank) listed in the Temas app beside the built-in ones, with a live preview; footer chips
   and status icons drawn by the look too.
+- **Ritmo:** the player's avatar dancing beside the lanes as the song goes, its moves on the beat and on each hit.
 - **Simulator:**
   - faster in the browser;
   - the micro-SD card and Wi-Fi.
@@ -85,8 +86,6 @@ Future ideas and pending work; each leaves this list when it lands.
   the launcher. Needs a converter from our art to Doom's graphics and palette, a WAD build step in `firmware/tools`,
   and the game package that names its WAD. Doom's limits stay: 2.5D, no rooms over rooms; new mechanics mean engine
   code (GPL).
-- **Rhythm games:** a timing-match mechanic scored by how close each press lands (perfect, good, miss), for games
-  synced to music (in the style of guitar or dance games), on the button lights' cue timing.
 - **A bridge between units:** a bridge stays with the unit using it until that one lets go or goes quiet; another
   unit that remembers it is told it is busy ("in use by another FH1") instead of taking it over (two units that
   remember one bridge take it from each other in turn today).
@@ -111,6 +110,7 @@ Future ideas and pending work; each leaves this list when it lands.
 | `firmware/docs/sdk.md` | The SDK guide: writing apps and games for the FH1, the isometric engine, testing, limits |
 | `firmware/docs/videos.md` | Vídeos, the video player: making videos on a computer (`fh1video.py`), the .fhv file, picture and sound in step, testing on the PC |
 | `firmware/docs/doom.md` | Doom (PrBoom) as a package: its WAD from the SD card or over the network, how it runs, its speed, development |
+| `firmware/docs/arcade.md` | The arcade games ported from E-OS (Ritmo, Corrida 7, Ataque Galáctico, Plataformas, Esquadrão Vetorial, Defesa da Torre, Masmorra): how each plays, what changed from the original, the shared arcade engine, testing on the PC |
 | `firmware/docs/construcao-legal.md` | Construção Legal, the exploration (and building) game: its world, friends in one world over the network, sounds, drawing, development |
 | `firmware/` | The firmware (ESP-IDF v6.1): build, flash and app notes in `firmware/README.md` |
 | `bridge/` | The Bluetooth bridge's firmware (ESP32 + Bluepad32) |

@@ -1,0 +1,13 @@
+# Wave 5's boss: it comes down to 40 and fires three at once
+key RED
+dev god
+dev wave 5
+ms 6000
+dev log
+wait 1
+shot boss
+dev auto
+ms 10000
+dev log
+wait 1
+shot boss-fight

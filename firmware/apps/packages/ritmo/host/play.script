@@ -1,0 +1,27 @@
+# First Steps: the countdown, notes falling, pressed on time by hand, then by itself; pause; the end
+key RED
+expect-sound START
+ms 1000
+shot countdown
+ms 2300
+# play has begun (3.2 s after the start); the first note (green, left) reaches the line 2 s in
+# (play began at 3240 ms; the script is at 3400): pressed 10 ms before the note's time
+ms 1500
+shot notes-falling
+ms 320
+key GREEN
+dev log
+shot first-hit
+dev auto
+ms 12000
+shot combo
+key START
+expect-sound PAUSE
+shot pause
+key START
+expect-sound RESUME
+ms 40000
+shot song-end
+dev log
+key RED
+shot again

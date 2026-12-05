@@ -1,0 +1,10 @@
+{
+  "id": "esquadrao-vetorial",
+  "publisher": "org.fh1",
+  "name": "Esquadrão Vetorial",
+  "version": "0.1.0",
+  "sdk": "0.15",
+  "entry": "app.elf",
+  "needs": [],
+  "wants": []
+}

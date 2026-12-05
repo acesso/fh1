@@ -1,0 +1,40 @@
+# A game: the first wave comes in, moving and firing by hand, then by itself; pause; the power-ups
+key RED
+expect-sound START
+ms 3500
+shot wave-1
+down RED
+down LEFT
+ms 600
+shot firing
+up LEFT
+up RED
+dev god
+dev auto
+ms 12000
+dev log
+wait 1
+shot auto
+key START
+expect-sound PAUSE
+shot pause
+key START
+expect-sound RESUME
+dev power triple
+dev power shield
+ms 1500
+shot powers
+ms 20000
+dev log
+wait 1
+shot later
+# left from the pause menu: the run still counts
+key START
+key DOWN
+key DOWN
+key RED
+expect-sound EXIT
+dev log
+wait 1
+key BLUE
+shot records-after-leaving

@@ -1,0 +1,22 @@
+# Level 3: onto the enemy from above (it is gone, you bounce), then the flag: the game won
+key RED
+dev level 3
+wait 1
+dev at 24.5 5
+ms 600
+dev log
+wait 1
+shot stomped
+dev at 33 5
+ms 500
+shot flag
+ms 2200
+expect-sound WIN
+dev log
+wait 1
+shot won
+key RED
+expect-sound START
+ms 300
+dev log
+wait 1

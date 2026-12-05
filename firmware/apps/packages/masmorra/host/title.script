@@ -1,0 +1,12 @@
+# The title (no saved run yet), the records box, leaving
+wait 10
+shot title
+dev log
+wait 1
+key BLUE
+expect-sound OPEN
+shot records
+key RED
+expect-sound BACK
+key YELLOW
+expect-sound EXIT

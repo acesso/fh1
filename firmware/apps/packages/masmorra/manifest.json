@@ -1,0 +1,10 @@
+{
+  "id": "masmorra",
+  "publisher": "org.fh1",
+  "name": "Masmorra",
+  "version": "0.1.0",
+  "sdk": "0.15",
+  "entry": "app.elf",
+  "needs": [],
+  "wants": []
+}

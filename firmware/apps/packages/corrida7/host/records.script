@@ -1,0 +1,15 @@
+# Records are best laps, the shortest first: a full race, then a one-lap race (lap 2 done already)
+user ana
+key RED
+dev auto
+ms 62000
+dev log
+key RED
+dev lap 2
+dev auto
+ms 24000
+dev log
+shot second-race
+key YELLOW
+key BLUE
+shot records

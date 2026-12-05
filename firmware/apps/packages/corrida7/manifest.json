@@ -1,0 +1,10 @@
+{
+  "id": "corrida7",
+  "publisher": "org.fh1",
+  "name": "Corrida 7",
+  "version": "0.1.0",
+  "sdk": "0.15",
+  "entry": "app.elf",
+  "needs": [],
+  "wants": []
+}

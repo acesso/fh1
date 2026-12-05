@@ -1,0 +1,19 @@
+# Playing by itself from map 1: towers, upgrades, waves called early, lightning; into map 2 (another land
+# later); then a crowded wave in the ice with money to spare
+key RED
+dev auto
+ms 30000
+shot auto-30s
+dev log
+wait 1
+ms 60000
+dev log
+wait 1
+shot auto-90s
+dev wave 22
+dev money 900
+dev auto
+ms 18000
+shot ice-crowd
+dev log
+wait 1

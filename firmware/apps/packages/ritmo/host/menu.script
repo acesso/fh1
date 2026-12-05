@@ -1,0 +1,11 @@
+# The title: songs, moving, the records box
+wait 10
+shot menu
+key DOWN
+key DOWN
+shot menu-third
+expect-sound MOVE
+key BLUE
+shot records
+key RED
+shot menu-back

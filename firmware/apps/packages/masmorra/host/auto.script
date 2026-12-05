@@ -1,0 +1,23 @@
+# Playing by itself, unharmed: floors cleared, the dragon (floor 3) beaten; left, then gone on with from the
+# saved floor, the player's level kept (a floor's end let finish first)
+seed 3
+key RED
+dev god
+dev auto
+ms 45000
+shot auto-45s
+dev log
+wait 1
+ms 2700
+key START
+key DOWN
+key DOWN
+key RED
+ms 100
+dev log
+wait 1
+key RED
+ms 300
+dev log
+wait 1
+shot continued

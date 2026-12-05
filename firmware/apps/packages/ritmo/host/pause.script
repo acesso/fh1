@@ -1,0 +1,15 @@
+# Pause: restart from the menu, leave to the title
+key RED
+ms 5000
+key START
+key DOWN
+key RED
+expect-sound SELECT
+ms 1000
+shot restarted
+key START
+key DOWN
+key DOWN
+key RED
+expect-sound EXIT
+shot left-to-title

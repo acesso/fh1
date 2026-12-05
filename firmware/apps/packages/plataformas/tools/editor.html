@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Plataformas's level editor: E-OS's Platformer map editor (github.com/emir173/esp32-console, MIT: ../LICENSE-EOS),
+         in English, with no web fonts, reading and writing main/levels.h. Opens from the disk: no server. -->
+    <title>Plataformas — level editor</title>
+    <style>
+        :root {
+            --bg-color: #0a0c14;
+            --panel-bg: rgba(20, 28, 45, 0.7);
+            --primary: #50c8ff;
+            --primary-hover: #80d8ff;
+            --accent: #ff6b6b;
+            --text: #c5cad3;
+            --border: rgba(80, 200, 255, 0.15);
+            --cell-size: 32px;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background: radial-gradient(ellipse at top left, #0d1525, var(--bg-color));
+            color: var(--text);
+            font-family: system-ui, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            text-align: center;
+            padding: 16px 20px;
+            background: rgba(0,0,0,0.5);
+            border-bottom: 2px solid var(--primary);
+            box-shadow: 0 0 25px rgba(80, 200, 255, 0.15);
+        }
+
+        header h1 {
+            font-family: system-ui, sans-serif; font-weight: 800;
+            font-size: 2rem;
+            color: #fff;
+            letter-spacing: 2px;
+            text-shadow: 0 0 12px var(--primary);
+        }
+        header h1 span { color: var(--primary); }
+
+        .container {
+            display: flex;
+            flex: 1;
+            padding: 16px;
+            gap: 16px;
+            max-width: 1800px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+        }
+
+        /* ===== TOOLBAR ===== */
+        .toolbar {
+            flex: 0 0 220px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .toolbar h2 {
+            font-family: system-ui, sans-serif; font-weight: 800;
+            color: #fff;
+            font-size: 1.1rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 8px;
+        }
+
+        .tool-group h3 {
+            font-size: 0.75rem;
+            color: var(--primary);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 6px;
+        }
+
+        .brush-btn {
+            background: rgba(0,0,0,0.4);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 8px 10px;
+            margin-bottom: 4px;
+            width: 100%;
+            text-align: left;
+            border-radius: 6px;
+            cursor: pointer;
+            font-family: system-ui, sans-serif;
+            font-size: 0.8rem;
+            font-weight: 600;
+            transition: all 0.15s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .brush-btn:hover {
+            background: rgba(80, 200, 255, 0.08);
+            border-color: var(--primary);
+            transform: translateX(3px);
+        }
+        .brush-btn.active {
+            background: rgba(80, 200, 255, 0.15);
+            border-color: var(--primary);
+            color: #fff;
+            box-shadow: 0 0 12px rgba(80, 200, 255, 0.3);
+        }
+
+        .color-dot {
+            width: 14px; height: 14px;
+            border-radius: 3px;
+            border: 1px solid rgba(255,255,255,0.2);
+            flex-shrink: 0;
+        }
+
+        .level-select {
+            width: 100%;
+            padding: 8px;
+            background: rgba(0,0,0,0.5);
+            border: 1px solid var(--border);
+            color: var(--text);
+            border-radius: 6px;
+            font-family: system-ui, sans-serif;
+            outline: none;
+            cursor: pointer;
+        }
+
+        .action-btn {
+            width: 100%;
+            padding: 10px;
+            border-radius: 8px;
+            font-family: system-ui, sans-serif; font-weight: 800;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.15s;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .btn-primary {
+            background: var(--primary);
+            color: #000;
+            border: none;
+            box-shadow: 0 0 12px rgba(80, 200, 255, 0.4);
+        }
+        .btn-primary:hover {
+            background: var(--primary-hover);
+            transform: translateY(-2px);
+            box-shadow: 0 0 20px rgba(80, 200, 255, 0.6);
+        }
+        .btn-danger {
+            background: transparent;
+            border: 1px solid var(--accent);
+            color: var(--accent);
+        }
+        .btn-danger:hover {
+            background: rgba(255, 107, 107, 0.1);
+        }
+        .btn-secondary {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text);
+        }
+        .btn-secondary:hover {
+            background: rgba(80, 200, 255, 0.05);
+            border-color: var(--primary);
+        }
+
+        /* ===== EDITOR ===== */
+        .editor-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .editor-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+            font-size: 0.8rem;
+        }
+        .editor-header .coords {
+            color: var(--primary);
+            font-family: 'Courier New', monospace;
+        }
+
+        .grid-scroll {
+            overflow-x: auto;
+            overflow-y: hidden;
+            border: 2px solid rgba(80, 200, 255, 0.2);
+            border-radius: 8px;
+            background: #060810;
+            position: relative;
+        }
+
+        .grid-wrapper {
+            position: relative;
+            display: inline-block;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(40, var(--cell-size));
+            grid-template-rows: repeat(16, var(--cell-size));
+            gap: 1px;
+            background: rgba(30, 40, 60, 0.3);
+        }
+
+        .row-labels {
+            position: absolute;
+            left: -20px;
+            top: 0;
+            display: flex;
+            flex-direction: column;
+        }
+        .row-label {
+            height: calc(var(--cell-size) + 1px);
+            display: flex;
+            align-items: center;
+            font-size: 9px;
+            color: #555;
+            font-family: monospace;
+        }
+
+        .cell {
+            width: var(--cell-size);
+            height: var(--cell-size);
+            cursor: crosshair;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 14px;
+            user-select: none;
+            transition: filter 0.1s;
+            position: relative;
+        }
+        .cell:hover {
+            filter: brightness(1.4);
+            outline: 2px solid var(--primary);
+            z-index: 10;
+        }
+
+        /* Tile Styles */
+        .t-air    { background: #0d1020; }
+        .t-ground { background: #2d8c37; border-top: 3px solid #5dda6a; }
+        .t-brick  { background: #b84332; background-image: repeating-linear-gradient(90deg, transparent, transparent 14px, #933428 14px, #933428 16px); }
+        .t-spike  { background: #0d1020; }
+        .t-spike::after {
+            content: '';
+            width: 0; height: 0;
+            border-left: 10px solid transparent;
+            border-right: 10px solid transparent;
+            border-bottom: 18px solid #c0c0d0;
+            position: absolute; bottom: 2px;
+        }
+        .t-coin   { background: #0d1020; }
+        .t-coin::after {
+            content: '';
+            width: 12px; height: 12px;
+            background: radial-gradient(circle, #ffe066, #d4a017);
+            border-radius: 50%;
+            box-shadow: 0 0 6px rgba(255, 220, 40, 0.6);
+        }
+        .t-flag   { background: #0d1020; }
+        .t-flag::after {
+            content: '🚩';
+            font-size: 18px;
+        }
+        .t-enemy  { background: #0d1020; }
+        .t-enemy::after {
+            content: '👾';
+            font-size: 18px;
+        }
+
+        /* Spawn indicator */
+        .spawn-marker {
+            position: absolute;
+            bottom: 2px; left: 2px;
+            width: 8px; height: 8px;
+            background: #50c8ff;
+            border-radius: 50%;
+            box-shadow: 0 0 8px var(--primary);
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(0.7); }
+        }
+
+        /* ===== PREVIEW + CODE ===== */
+        .output-panel {
+            flex: 0 0 380px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        #previewCanvas {
+            width: 100%;
+            height: 200px;
+            border: 2px solid var(--border);
+            border-radius: 8px;
+            background: #0d1020;
+            image-rendering: pixelated;
+        }
+
+        .preview-legend {
+            display: flex;
+            gap: 10px;
+            font-size: 0.7rem;
+            color: #666;
+            flex-wrap: wrap;
+        }
+        .preview-legend span {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .legend-dot {
+            width: 8px; height: 8px;
+            border-radius: 2px;
+            display: inline-block;
+        }
+
+        .stats-bar {
+            display: flex;
+            gap: 12px;
+            font-size: 0.75rem;
+            padding: 8px 12px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 6px;
+        }
+        .stats-bar .stat { color: var(--primary); }
+
+        textarea {
+            width: 100%;
+            flex: 1;
+            min-height: 200px;
+            background: rgba(0,0,0,0.8);
+            border: 1px solid var(--border);
+            color: #00ff88;
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            padding: 10px;
+            border-radius: 6px;
+            resize: none;
+            outline: none;
+        }
+        textarea:focus { border-color: var(--primary); }
+
+        .jump-helper {
+            font-size: 0.7rem;
+            color: #888;
+            line-height: 1.5;
+            padding: 8px;
+            background: rgba(0,0,0,0.2);
+            border-radius: 6px;
+            border: 1px solid rgba(80,200,255,0.1);
+        }
+        .jump-helper strong { color: var(--primary); }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1><span>FH1</span> PLATAFORMAS — LEVEL EDITOR</h1>
+</header>
+
+<div class="container">
+    <!-- TOOLBAR -->
+    <div class="panel toolbar">
+        <h2>🎮 Level</h2>
+        <select id="levelSelect" class="level-select">
+            <option value="0">Level 1</option>
+            <option value="1">Level 2</option>
+            <option value="2">Level 3</option>
+        </select>
+
+        <div class="tool-group">
+            <h3>🏗️ Blocks</h3>
+            <button class="brush-btn" data-val="0"><div class="color-dot" style="background:#0d1020;"></div> Air (eraser)</button>
+            <button class="brush-btn active" data-val="1"><div class="color-dot" style="background:#2d8c37;border-top:2px solid #5dda6a;"></div> Ground</button>
+            <button class="brush-btn" data-val="2"><div class="color-dot" style="background:#b84332;"></div> Brick</button>
+            <button class="brush-btn" data-val="3"><div class="color-dot" style="background:#c0c0d0;"></div> Spike ⚠️</button>
+        </div>
+
+        <div class="tool-group">
+            <h3>✨ Things</h3>
+            <button class="brush-btn" data-val="4"><div class="color-dot" style="background:#ffd700; border-radius:50%;"></div> Coin</button>
+            <button class="brush-btn" data-val="5"><div class="color-dot" style="background:#ff3333;"></div> 🚩 Flag (the end)</button>
+            <button class="brush-btn" data-val="6"><div class="color-dot" style="background:#dd4444;"></div> 👾 Enemy</button>
+        </div>
+
+        <div class="jump-helper">
+            <strong>A jump:</strong><br>
+            ↕ height: <strong>3.5 tiles</strong><br>
+            ↔ reach: <strong>4.5 tiles</strong><br>
+            ⚡ 2 tiles up ↔ <strong>about 3 across</strong><br>
+            <br>
+            <strong>Rule:</strong> steps at most <strong>2 tiles apart</strong> and 2 up.
+            Keys 0-6 pick a brush; the right button erases.
+        </div>
+
+        <button class="action-btn btn-danger" id="clearBtn">🗑️ Clear the level</button>
+        <button class="action-btn btn-secondary" id="fillGroundBtn">🌍 Fill the bottom row</button>
+    </div>
+
+    <!-- EDITOR GRID -->
+    <div class="panel editor-panel">
+        <div class="editor-header">
+            <span>40 × 16 tiles (8 px each)</span>
+            <span class="coords" id="coordDisplay">R:- C:-</span>
+        </div>
+        <div class="grid-scroll">
+            <div class="grid-wrapper">
+                <div id="grid" class="grid"></div>
+            </div>
+        </div>
+        <div style="margin-top:8px;">
+            <canvas id="previewCanvas" width="320" height="128"></canvas>
+            <div class="preview-legend">
+                <span><div class="legend-dot" style="background:#2d8c37;"></div> Ground</span>
+                <span><div class="legend-dot" style="background:#b84332;"></div> Brick</span>
+                <span><div class="legend-dot" style="background:#c0c0d0;"></div> Spike</span>
+                <span><div class="legend-dot" style="background:#ffd700;border-radius:50%;"></div> Coin</span>
+                <span><div class="legend-dot" style="background:#ff3333;"></div> Flag</span>
+                <span><div class="legend-dot" style="background:#50c8ff;"></div> Player</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- CODE -->
+    <div class="panel output-panel">
+        <h2>📋 levels.h</h2>
+        <div class="stats-bar" id="statsBar">
+            <span>Coins: <span class="stat" id="statCoins">0</span></span>
+            <span>Enemies: <span class="stat" id="statEnemies">0</span></span>
+            <span>Flags: <span class="stat" id="statFlags">0</span></span>
+            <span>Ground: <span class="stat" id="statGround">0</span></span>
+        </div>
+        <label class="action-btn btn-secondary" style="display:block;text-align:center;cursor:pointer;">📂 Open main/levels.h
+            <input type="file" id="openFile" accept=".h,.c,.txt" style="display:none"></label>
+        <button class="action-btn btn-secondary" id="readBtn">⬆️ Read the text below</button>
+        <button class="action-btn btn-primary" id="generateAllBtn">⚡ Write levels.h</button>
+        <button class="action-btn btn-secondary" id="generateBtn">🔎 This level, with checks</button>
+        <button class="action-btn btn-secondary" id="copyBtn">📋 Copy</button>
+        <button class="action-btn btn-secondary" id="saveBtn">💾 Save levels.h</button>
+        <textarea id="output" placeholder="Open main/levels.h to edit the game's levels, or paste it here and read it."></textarea>
+    </div>
+</div>
+
+<script>
+const MAP_W = 40, MAP_H = 16;
+const NUM_LEVELS = 3;
+
+// the three levels: ground along the bottom until levels.h is opened
+const levels = [];
+for (let i = 0; i < NUM_LEVELS; i++) {
+    levels.push(Array.from({length: MAP_H}, () => Array(MAP_W).fill(0)));
+    for (let c = 0; c < MAP_W; c++) levels[i][MAP_H - 1][c] = 1;
+}
+
+let currentLevel = 0;
+let currentBrush = 1;
+let isDrawing = false;
+let lastCell = null;
+
+const tileClasses = ['t-air','t-ground','t-brick','t-spike','t-coin','t-flag','t-enemy'];
+
+// ===== GRID =====
+const gridEl = document.getElementById('grid');
+const cells = [];
+
+for (let r = 0; r < MAP_H; r++) {
+    for (let c = 0; c < MAP_W; c++) {
+        const cell = document.createElement('div');
+        cell.className = 'cell t-air';
+        cell.dataset.r = r;
+        cell.dataset.c = c;
+        cell.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            if (e.button !== 0) return;
+            isDrawing = true;
+            paint(r, c);
+        });
+        cell.addEventListener('mouseenter', () => {
+            document.getElementById('coordDisplay').textContent = `R:${r} C:${c}`;
+            if (isDrawing) paint(r, c);
+        });
+        cell.addEventListener('contextmenu', (e) => {       // the right button erases
+            e.preventDefault();
+            levels[currentLevel][r][c] = 0;
+            refresh();
+        });
+        gridEl.appendChild(cell);
+        cells.push(cell);
+    }
+}
+
+document.addEventListener('mouseup', () => { isDrawing = false; lastCell = null; });
+
+function paint(r, c) {
+    const key = `${r},${c}`;
+    if (lastCell === key) return;
+    lastCell = key;
+    levels[currentLevel][r][c] = currentBrush;
+    updateCell(r, c);
+    updateStats();
+    drawPreview();
+}
+
+function updateCell(r, c) {
+    cells[r * MAP_W + c].className = 'cell ' + tileClasses[levels[currentLevel][r][c]];
+}
+
+function refresh() {
+    for (let r = 0; r < MAP_H; r++)
+        for (let c = 0; c < MAP_W; c++) updateCell(r, c);
+    updateStats();
+    drawPreview();
+}
+
+// ===== TOOLBAR =====
+function pickBrush(v) {
+    currentBrush = v;
+    document.querySelectorAll('.brush-btn').forEach(b => b.classList.toggle('active', parseInt(b.dataset.val) === v));
+}
+document.querySelectorAll('.brush-btn').forEach(btn => btn.addEventListener('click', () => pickBrush(parseInt(btn.dataset.val))));
+
+document.getElementById('levelSelect').addEventListener('change', (e) => {
+    currentLevel = parseInt(e.target.value);
+    refresh();
+});
+
+let clearPending = false;
+const clearBtn = document.getElementById('clearBtn');
+clearBtn.addEventListener('click', () => {
+    if (!clearPending) {
+        clearPending = true;
+        clearBtn.textContent = '⚠️ Sure? (click again)';
+        clearBtn.style.background = 'rgba(255,60,60,0.2)';
+        setTimeout(() => {
+            clearPending = false;
+            clearBtn.textContent = '🗑️ Clear the level';
+            clearBtn.style.background = '';
+        }, 3000);
+        return;
+    }
+    clearPending = false;
+    clearBtn.textContent = '🗑️ Clear the level';
+    clearBtn.style.background = '';
+    for (let r = 0; r < MAP_H; r++)
+        for (let c = 0; c < MAP_W; c++) levels[currentLevel][r][c] = 0;
+    refresh();
+});
+
+document.getElementById('fillGroundBtn').addEventListener('click', () => {
+    for (let c = 0; c < MAP_W; c++) levels[currentLevel][MAP_H - 1][c] = 1;
+    refresh();
+});
+
+// ===== STATS =====
+function updateStats() {
+    let coins = 0, enemies = 0, flags = 0, ground = 0;
+    for (const row of levels[currentLevel])
+        for (const v of row) {
+            if (v === 4) coins++;
+            if (v === 6) enemies++;
+            if (v === 5) flags++;
+            if (v === 1 || v === 2) ground++;
+        }
+    document.getElementById('statCoins').textContent = coins;
+    document.getElementById('statEnemies').textContent = enemies;
+    document.getElementById('statFlags').textContent = flags;
+    document.getElementById('statGround').textContent = ground;
+}
+
+// ===== PREVIEW (the whole level at 2x; the game shows 20 tiles of it across) =====
+const pvCanvas = document.getElementById('previewCanvas');
+const pvCtx = pvCanvas.getContext('2d');
+const TILE_PV = 8;
+
+function drawPreview() {
+    pvCtx.fillStyle = '#191433';
+    pvCtx.fillRect(0, 0, pvCanvas.width, pvCanvas.height);
+    const map = levels[currentLevel];
+    for (let r = 0; r < MAP_H; r++) {
+        for (let c = 0; c < MAP_W; c++) {
+            const x = c * TILE_PV, y = r * TILE_PV;
+            switch (map[r][c]) {
+                case 1:
+                    pvCtx.fillStyle = '#2d8c37'; pvCtx.fillRect(x, y, TILE_PV, TILE_PV);
+                    pvCtx.fillStyle = '#5dda6a'; pvCtx.fillRect(x, y, TILE_PV, 2);
+                    break;
+                case 2:
+                    pvCtx.fillStyle = '#b84332'; pvCtx.fillRect(x, y, TILE_PV, TILE_PV);
+                    pvCtx.fillStyle = '#933428'; pvCtx.fillRect(x, y + 3, TILE_PV, 1);
+                    break;
+                case 3:
+                    pvCtx.fillStyle = '#c0c0d0';
+                    pvCtx.beginPath();
+                    pvCtx.moveTo(x + TILE_PV / 2, y); pvCtx.lineTo(x, y + TILE_PV); pvCtx.lineTo(x + TILE_PV, y + TILE_PV);
+                    pvCtx.fill();
+                    break;
+                case 4:
+                    pvCtx.fillStyle = '#ffd700';
+                    pvCtx.beginPath(); pvCtx.arc(x + TILE_PV / 2, y + TILE_PV / 2, 3, 0, Math.PI * 2); pvCtx.fill();
+                    break;
+                case 5:
+                    pvCtx.fillStyle = '#aaa'; pvCtx.fillRect(x + 1, y, 1, TILE_PV);
+                    pvCtx.fillStyle = '#ff3333'; pvCtx.fillRect(x + 2, y + 1, 5, 3);
+                    break;
+                case 6:
+                    pvCtx.fillStyle = '#dd4444'; pvCtx.fillRect(x + 1, y + 1, TILE_PV - 2, TILE_PV - 2);
+                    pvCtx.fillStyle = '#fff'; pvCtx.fillRect(x + 2, y + 3, 2, 2); pvCtx.fillRect(x + 5, y + 3, 2, 2);
+                    break;
+            }
+        }
+    }
+    // the player starts at column 2, standing on row 15
+    pvCtx.fillStyle = '#50c8ff'; pvCtx.fillRect(2 * TILE_PV, 15 * TILE_PV - 7, 6, 7);
+    pvCtx.fillStyle = '#fff'; pvCtx.fillRect(2 * TILE_PV + 3, 15 * TILE_PV - 5, 2, 2);
+    // a jump's reach from there: 3.5 tiles up, 4.5 across
+    pvCtx.strokeStyle = 'rgba(80, 200, 255, 0.3)';
+    pvCtx.setLineDash([2, 2]);
+    pvCtx.beginPath();
+    pvCtx.ellipse(2 * TILE_PV + 3, 15 * TILE_PV - 7, 4.5 * TILE_PV, 3.5 * TILE_PV, 0, -Math.PI, 0);
+    pvCtx.stroke();
+    pvCtx.setLineDash([]);
+}
+
+// ===== levels.h, written and read =====
+const NAMES = ['LVL1', 'LVL2', 'LVL3'];
+
+function levelCode(i, comment) {
+    let code = comment ? `// ${comment}\n` : '';
+    code += `static const uint8_t ${NAMES[i]}[MAP_H * MAP_W] = {\n`;
+    for (const row of levels[i]) code += '    ' + row.join(',') + ',\n';
+    return code + '};\n';
+}
+
+function checks(i) {
+    const map = levels[i], warnings = [];
+    if (!map.some(row => row.includes(5))) warnings.push('no flag (the end)');
+    let maxGap = 0, gap = 0;
+    for (let c = 0; c < MAP_W; c++) {
+        const solid = map.some(row => row[c] === 1 || row[c] === 2);
+        gap = solid ? 0 : gap + 1;
+        maxGap = Math.max(maxGap, gap);
+    }
+    if (maxGap > 4) warnings.push(`${maxGap} columns with nothing to stand on (4 at most is best)`);
+    const enemies = map.reduce((n, row) => n + row.filter(v => v === 6).length, 0);
+    if (enemies > 8) warnings.push(`${enemies} enemies: the game takes 8`);
+    return warnings;
+}
+
+function wholeFile() {
+    let code = "// The levels, as E-OS's Platformer had them (LICENSE-EOS): 16 rows of 40 tiles, 8 x 8 pixels each.\n";
+    code += "// 0 air, 1 ground, 2 brick, 3 spike, 4 coin, 5 flag, 6 an enemy's start. tools/editor.html edits them.\n";
+    code += '#pragma once\n#include <stdint.h>\n\n#define MAP_W 40\n#define MAP_H 16\n#define NUM_LEVELS 3\n\n';
+    for (let i = 0; i < NUM_LEVELS; i++) code += levelCode(i, comments[i] || `Level ${i + 1}`) + '\n';
+    return code + 'static const uint8_t *const LEVELS[NUM_LEVELS] = { LVL1, LVL2, LVL3 };\n';
+}
+
+const comments = [];
+
+// Reads LVL1..LVL3 from levels.h's text (the comment line above each kept); false when one is missing or short.
+function readText(text) {
+    const found = [];
+    for (let i = 0; i < NUM_LEVELS; i++) {
+        const m = new RegExp('(?:// ([^\\n]*)\\n)?[^\\n]*' + NAMES[i] + '\\[[^\\]]*\\][^{]*\\{([^}]*)\\}').exec(text);
+        if (!m) return `${NAMES[i]} not found`;
+        const v = (m[2].match(/\d+/g) || []).map(Number);
+        if (v.length !== MAP_W * MAP_H) return `${NAMES[i]}: ${v.length} tiles, not ${MAP_W * MAP_H}`;
+        found.push({ v, comment: m[1] && !m[1].startsWith('0 air') ? m[1] : '' });
+    }
+    found.forEach((f, i) => {
+        comments[i] = f.comment;
+        for (let r = 0; r < MAP_H; r++)
+            for (let c = 0; c < MAP_W; c++) levels[i][r][c] = f.v[r * MAP_W + c] <= 6 ? f.v[r * MAP_W + c] : 0;
+    });
+    refresh();
+    return '';
+}
+
+const output = document.getElementById('output');
+
+document.getElementById('openFile').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    f.text().then(t => {
+        const err = readText(t);
+        output.value = err ? `// could not read ${f.name}: ${err}` : t;
+    });
+});
+
+document.getElementById('readBtn').addEventListener('click', () => {
+    const err = readText(output.value);
+    if (err) output.value = `// could not read it: ${err}\n` + output.value;
+});
+
+document.getElementById('generateBtn').addEventListener('click', () => {
+    const w = checks(currentLevel);
+    output.value = (w.length ? '// Checks:\n// ⚠️ ' + w.join('\n// ⚠️ ') + '\n\n' : '// Checks: all fine\n\n') +
+        levelCode(currentLevel, comments[currentLevel]);
+});
+
+document.getElementById('generateAllBtn').addEventListener('click', () => { output.value = wholeFile(); });
+
+document.getElementById('copyBtn').addEventListener('click', () => {
+    const btn = document.getElementById('copyBtn');
+    const done = () => { btn.textContent = '✅ Copied'; setTimeout(() => btn.textContent = '📋 Copy', 1500); };
+    if (navigator.clipboard) navigator.clipboard.writeText(output.value).then(done);
+    else { output.select(); document.execCommand('copy'); done(); }
+});
+
+document.getElementById('saveBtn').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([wholeFile()], { type: 'text/plain' }));
+    a.download = 'levels.h';
+    a.click();
+    URL.revokeObjectURL(a.href);
+});
+
+// ===== KEYS: 0-6 pick a brush =====
+document.addEventListener('keydown', (e) => {
+    if (e.target === output) return;
+    if (e.key >= '0' && e.key <= '6') pickBrush(parseInt(e.key));
+});
+
+refresh();
+</script>
+</body>
+</html>

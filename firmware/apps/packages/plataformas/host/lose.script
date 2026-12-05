@@ -1,0 +1,23 @@
+# The last life into the pit: game over; pause and leave from a new game
+key RED
+dev lives 1
+down RIGHT
+ms 1800
+up RIGHT
+expect-sound LOSE
+dev log
+wait 1
+shot game-over
+key YELLOW
+expect-sound EXIT
+shot title-again
+key RED
+ms 300
+key START
+expect-sound PAUSE
+shot pause
+key DOWN
+key DOWN
+key RED
+expect-sound EXIT
+shot left

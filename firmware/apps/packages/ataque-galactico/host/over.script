@@ -1,0 +1,19 @@
+# Losing: one life left, waiting under fire; the end box; again
+key RED
+dev hp 1
+ms 30000
+dev log
+wait 1
+shot game-over
+key RED
+expect-sound START
+ms 300
+dev log
+wait 1
+shot again
+key START
+key DOWN
+key DOWN
+key RED
+expect-sound EXIT
+shot title-again

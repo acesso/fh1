@@ -1,0 +1,42 @@
+# Level 1: coins on the way, the pit (a life lost), jumping it, the flag and on to level 2
+key RED
+expect-sound START
+ms 300
+shot start
+down RIGHT
+ms 650
+dev log
+wait 1
+shot coins
+ms 900
+dev log
+wait 1
+shot dead
+up RIGHT
+ms 1200
+shot back
+dev at 6 14
+down RIGHT
+ms 150
+down RED
+ms 300
+shot jumping
+up RED
+ms 500
+up RIGHT
+dev log
+wait 1
+shot over-the-pit
+dev at 28 8
+ms 300
+down RIGHT
+key RED
+ms 400
+up RIGHT
+dev log
+wait 1
+shot cleared
+ms 2200
+dev log
+wait 1
+shot level-2

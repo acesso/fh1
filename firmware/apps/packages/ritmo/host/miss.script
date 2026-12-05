@@ -1,0 +1,14 @@
+# Chaos Storm, nothing pressed: misses drain the health; the run ends, the score kept (zero: no record)
+user avi
+key DOWN
+key DOWN
+key RED
+ms 3300
+ms 6000
+shot missing
+ms 20000
+shot game-over
+dev log
+key YELLOW
+shot back-to-menu
+key YELLOW

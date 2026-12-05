@@ -1,0 +1,37 @@
+# Driving by hand: gas, a turn (the car leans), braking (the lights), coasting on the road and on the grass, the stick
+key RED
+ms 3200
+down RED
+ms 2500
+shot gas
+down LEFT
+ms 400
+shot steer-left
+up LEFT
+up RED
+down YELLOW
+ms 300
+shot braking
+up YELLOW
+dev auto
+ms 4000
+dev manual
+ms 1000
+# coasting a second on the road: drag only
+dev log
+dev auto
+ms 2000
+dev manual
+dev at 100 100 -90
+ms 1000
+# and on the grass: drag and the grass
+dev log
+shot grass
+stick 400 0
+down RED
+ms 600
+shot stick-right
+stick 0 0
+up RED
+dev at 100 30 200
+shot view-across

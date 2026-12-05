@@ -1,0 +1,33 @@
+# The lands and the bosses: a cave (floor 5), the lich (6), the golem (9), the forest (10), hell (16); each
+# looked at after a few steps by itself
+seed 11
+key RED
+dev god
+dev floor 5
+dev auto
+ms 4000
+shot cave
+dev floor 6
+ms 300
+shot lich-intro
+dev auto
+ms 4000
+shot lich
+dev log
+wait 1
+dev floor 9
+dev auto
+ms 4000
+shot golem
+dev log
+wait 1
+dev floor 10
+dev auto
+ms 4000
+shot forest
+dev floor 16
+dev auto
+ms 2000
+shot hell
+dev log
+wait 1
