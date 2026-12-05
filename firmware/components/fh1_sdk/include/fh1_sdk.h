@@ -3,8 +3,8 @@
 // this part of the C library: malloc calloc realloc free, printf snprintf vsnprintf sscanf, fopen fclose
 // fread fwrite fgets fprintf fputs fseek ftell fflush remove rename, memcpy memset memmove memcmp, strlen
 // strcmp strncmp strchr strrchr strstr strncpy strlcpy strlcat strncat, atoi strtol strtoul strtod, qsort
-// rand srand time clock_gettime, sinf cosf sqrtf floorf atan2f fabsf asinf. Anything else fails to load
-// ("can't find symbol").
+// rand srand time clock_gettime, sinf cosf sqrtf floorf atan2f fabsf asinf, opendir readdir closedir.
+// Anything else fails to load ("can't find symbol").
 //
 // Versioning: a minor version only adds functions; a major version means apps must be rebuilt.
 // The installer refuses an app built for another major, or for a newer minor than the firmware.
@@ -14,7 +14,7 @@
 #include <stddef.h>
 
 #define FH1_SDK_MAJOR 0
-#define FH1_SDK_MINOR 13              // 2: gamepads with motion, a canvas to draw on. 3: triangles, text width.
+#define FH1_SDK_MINOR 14              // 2: gamepads with motion, a canvas to draw on. 3: triangles, text width.
                                       // 4: users (who plays, their face), notifications, settings, saved states
                                       // 5: full screen, the app's own folder
                                       // 6: development commands from the console
@@ -25,6 +25,8 @@
                                       // 11: the button lights, each on or off
                                       // 12: the lights' timing: blinks, patterns, sequences, cues timed against presses
                                       // 13: rumble on the players' controllers
+                                      // 14: a sound stream (a video's or a song's sound), keeping the screen awake,
+                                      //     listing a folder (opendir readdir closedir)
 
 #ifdef __cplusplus
 extern "C" {
@@ -44,6 +46,9 @@ uint32_t fh1_millis(void);
 int fh1_app_timer(uint32_t period_ms, void (*cb)(void *user), void *user);   // id, or -1; freed on unload
 void fh1_app_timer_stop(int id);
 void fh1_log(const char *fmt, ...);
+// SDK 0.14: true keeps the FH1 awake without keys (a video playing): no dimming, no dark screen, no rest. Back to
+// normal with false, and when the app unloads.
+void fh1_keep_awake(bool on);
 
 // ── Windows and widgets ──
 fh1_win_t *fh1_app_window(const char *title, int w, int h);    // owned by the app, closed when it unloads
@@ -237,6 +242,19 @@ int fh1_sfx_play8(const uint8_t *pcm, uint32_t frames, uint32_t rate, uint8_t vo
 void fh1_sfx_stop(int voice);
 void fh1_sfx_stop_all(void);
 bool fh1_sfx_playing(int voice);
+// A sound stream (SDK 0.14): one stream of mono 16-bit samples the app keeps writing (a video's sound, a song it
+// decodes), mixed with the sounds above at 44.1 kHz (other rates resampled); alone, it plays untouched. The firmware
+// keeps buffer_ms of it (50 to 2000) in PSRAM. Writing never waits: it takes what fits. Run dry, it plays silence
+// until written again. played counts the frames taken from it since it opened: the clock a picture keeps time with
+// (the speaker is about 40 ms behind it). A second open replaces the first; closed when the app unloads.
+bool fh1_sfx_stream_open(uint32_t rate, uint32_t buffer_ms);        // false: no memory, or no such rate
+uint32_t fh1_sfx_stream_write(const int16_t *pcm, uint32_t frames); // frames taken
+uint32_t fh1_sfx_stream_room(void);                                 // frames that fit now
+uint64_t fh1_sfx_stream_played(void);
+void fh1_sfx_stream_volume(uint8_t volume);                         // 0..255 (255 when opened)
+void fh1_sfx_stream_pause(bool paused);                             // held where it is (played stops)
+void fh1_sfx_stream_flush(void);                                    // what waits is dropped (a seek); played stays
+void fh1_sfx_stream_close(void);
 
 // ── Player 1's controller in pictures (SDK 0.8) ──
 // How player 1's controller shows its buttons: the FH1's coloured caps (its own keys, plain controllers), an Xbox

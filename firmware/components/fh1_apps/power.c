@@ -14,6 +14,7 @@
 #include "fh1_input.h"
 #include "fh1_ui.h"
 #include "fh1_events.h"
+#include "fh1_sdk.h"
 #include "apps_priv.h"
 #include "fh1_app.h"
 
@@ -36,6 +37,10 @@ static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 // A transfer coming in (a firmware update, a package, a file over Wi-Fi) keeps it awake: resting would cut it off.
 static volatile int64_t s_busy_until;
 static void on_transfer(fh1_event_id_t id, const void *data, size_t len, void *user) { s_busy_until = now_ms() + 20000; }
+
+// An app that asks (SDK 0.14: a video playing) keeps it awake too, until it lets go or unloads.
+static volatile bool s_app_awake;
+void fh1_keep_awake(bool on) { s_app_awake = on; }
 
 static bool on_cell(void)
 {
@@ -83,7 +88,7 @@ static void tick(lv_timer_t *t)
 {
     const uint32_t idle = fh1_input_idle_ms();
     const bool cell = on_cell();
-    if (now_ms() < s_busy_until) {                                    // receiving: awake, the screen too
+    if (now_ms() < s_busy_until || s_app_awake) {                     // receiving, or an app's video: awake
         if (s_state != AWAKE) wake(NULL);
         return;
     }

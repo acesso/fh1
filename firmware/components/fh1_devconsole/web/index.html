@@ -83,7 +83,7 @@
   <section>
     <h2>Firmware</h2>
     <div class="kv"><span>running</span><span id="fw">—</span></div>
-    <p><input type="file" id="fwfile" accept=".bin"> <button id="fwgo">Update…</button> <span id="fwprog" class="hint"></span></p>
+    <p><input type="file" id="fwfile"> <button id="fwgo">Update…</button> <span id="fwprog" class="hint"></span></p>
     <p class="hint">Use build/fh1.bin. The device restarts into it; if it fails to start, it rolls back.</p>
   </section>
   <section class="wide">
@@ -95,8 +95,8 @@
     <table><thead><tr><th>app</th><th>version</th><th>needs</th><th>wants</th><th></th></tr></thead><tbody id="apps"></tbody></table>
     <h2 style="margin-top:12px">Packages <span class="hint">staged on the device or on the SD card</span></h2>
     <table><thead><tr><th>file</th><th>where</th><th>app</th><th>version</th><th></th></tr></thead><tbody id="pkgs"></tbody></table>
-    <p><input type="file" id="file" multiple accept=".fpk,.bin,.gb,.gbc,.nes,.sms,.gg,.sg,.wad,.mp3,.flac,.ogg,.oga,.wav,.mod"> to <select id="dest"><option value="sd">SD card</option><option value="int">internal storage</option></select> <button id="upload">Upload</button> <span id="upprog" class="hint"></span></p>
-    <p class="hint">Several files at once, one after another; or drop them on this section.</p>
+    <p><input type="file" id="file" multiple> to <select id="dest"><option value="sd">SD card</option><option value="int">internal storage</option></select> <button id="upload">Upload</button> <span id="upprog" class="hint"></span></p>
+    <p class="hint">Several files at once, one after another; or drop them on this section. Packages (.fpk), firmware (.bin), games, music, Doom WADs, videos (.fhv): up to the free space, under 4 GB a file (FAT32). No file filter on the picker: phones grey out types they do not know.</p>
     <ul id="uplist" class="hint"></ul>
   </section>
   <section class="wide">
@@ -223,6 +223,7 @@ async function upload_files(files) {
   }
   for (let i = 0; i < files.length; i++) {
     const f = files[i], li = list.children[i];
+    if (f.size >= 4294967296) { li.textContent = `${f.name}: too big (a FAT32 file stays under 4 GB)`; continue; }
     li.textContent = `${f.name}: uploading…`;
     say(`uploading ${i + 1} of ${files.length}…`);
     const r = await upload_one(f, dest);

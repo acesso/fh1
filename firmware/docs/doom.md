@@ -12,7 +12,7 @@ It needs SDK 0.10.
 
 **The WAD:**
 - **Where Doom looks:** the first IWAD found in `/sd/wads`, then `/int/wads`. The web console's Upload puts a
-  `.wad` file there (up to 64 MB). Freedoom's `freedoom1.wad` (28 MB) or any Doom, Doom II, TNT or Plutonia IWAD
+  `.wad` file there (as big as the free space allows). Freedoom's `freedoom1.wad` (28 MB) or any Doom, Doom II, TNT or Plutonia IWAD
   works.
 - **Choosing one:** `wad.txt` in the app's data folder, or the dev command `wad <file or URL>`, names another WAD.
 - **Without a WAD,** the screen says where to put one.

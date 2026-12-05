@@ -122,7 +122,7 @@ Events, mapped by name in the game's recipe:
   The mixer resamples to 44.1 kHz. Táticas da Ilha keeps a battle's sounds from a bank above 32 kHz at half rate
   in memory (pairs averaged as they load).
 - **Where:** asset packages, like apps, install to `/sd/assets/<id>/` when an SD card is in, else to
-  `/int/assets/<id>/` (the manifest's `"where"` no longer decides). Packages may be up to 64 MB over the dev console's upload.
+  `/int/assets/<id>/` (the manifest's `"where"` no longer decides). Packages may take the free space over the dev console's upload (FAT32: under 4 GB a file).
 - **Loading per state:** the menus' sounds when the game starts (about 0.3 MB); a battle's sounds before it,
   behind a loading screen with a bar (`SCR_LOAD`: a battle name, "Carregando...", 48 KB read per frame); they are
   freed after the battle. The game plays silent without the asset package.

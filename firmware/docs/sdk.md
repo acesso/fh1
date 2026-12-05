@@ -33,7 +33,7 @@ build/<name>.app.elf  ──tools/fpk.py pack──▶  <id>_<version>.fpk  (man
   `/sd/apps/<id>/` when an SD card is in (it holds far more and reads about half again as fast: 10 MB/s against
   6.7 MB/s on the FH1), else `/int/apps/<id>/`; a copy on the other medium is removed. Listed in the APPS menu; the
   apps on a card show while it is in. `fh1_app_dir()` gives the app its folder, wherever it is.
-- **Versions:** `FH1_SDK_MAJOR.FH1_SDK_MINOR` (now 0.13). A minor version only adds functions; a major one
+- **Versions:** `FH1_SDK_MAJOR.FH1_SDK_MINOR` (now 0.14). A minor version only adds functions; a major one
   means rebuilding apps. The installer refuses an app built for another major, or for a newer minor than the
   firmware has. The table of what each version added is in [`PLAN.md`](../PLAN.md) ("App packages").
 
@@ -161,6 +161,7 @@ and write `manifest.json`. An app that draws in loops sets `CONFIG_COMPILER_OPTI
 | Lights' timing | `fh1_lights_blink`, `_pattern` (heartbeat, alarm, chase), `_sequence`, `_cue` / `_cue_result` / `_cue_cancel` (a light for a window, the press timed by the firmware: hit, early, late, wrong, miss), `_shown` (to draw them where there are no lights) | 0.12 |
 | Shoulder keys | `FH1_KEY_L1`, `FH1_KEY_R1` (the FH1's own and a controller's L1 and R1), `FH1_HINT_L1R1` (their chip for hints and `fh1_px_key`) | 0.11 |
 | Rumble | `fh1_pad_rumble(player, weak, strong, ms)`: a player's controller's two motors (0-255) for up to 5 s, on controllers that have them (through a bridge: DualSense, DualShock 4, Xbox, Switch Pro); false without one | 0.13 |
+| Sound stream | `fh1_sfx_stream_open(rate, buffer_ms)` / `_write` / `_room` / `_played` / `_volume` / `_pause` / `_flush` / `_close`: one long sound (a video's, a song's) fed from a ring in PSRAM, mixed with the sound effects; writes never wait, and `_played` is its clock. `fh1_keep_awake` (the screen stays lit while it plays). `opendir` / `readdir` / `closedir` | 0.14 |
 
 The C library an app may use is listed at the top of `fh1_sdk.h`: memory, strings, formatted text, files
 (`fopen` ... `rename`), `qsort`, `rand`, time, and `sinf cosf sqrtf floorf atan2f fabsf asinf`. SDK 0.10 adds

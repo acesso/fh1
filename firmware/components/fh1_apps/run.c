@@ -11,6 +11,7 @@
 #include <assert.h>
 #include <unistd.h>
 #include <time.h>
+#include <dirent.h>
 #include "fh1_sdk.h"
 #include "fh1_board.h"
 #include "apps_priv.h"
@@ -902,6 +903,15 @@ static const struct esp_elfsym s_sdk_syms[] = {
     ESP_ELFSYM_EXPORT(fh1_sfx_stop_all),
     ESP_ELFSYM_EXPORT(fh1_sfx_playing),
     ESP_ELFSYM_EXPORT(fh1_sfx_play8),
+    ESP_ELFSYM_EXPORT(fh1_sfx_stream_open),
+    ESP_ELFSYM_EXPORT(fh1_sfx_stream_write),
+    ESP_ELFSYM_EXPORT(fh1_sfx_stream_room),
+    ESP_ELFSYM_EXPORT(fh1_sfx_stream_played),
+    ESP_ELFSYM_EXPORT(fh1_sfx_stream_volume),
+    ESP_ELFSYM_EXPORT(fh1_sfx_stream_pause),
+    ESP_ELFSYM_EXPORT(fh1_sfx_stream_flush),
+    ESP_ELFSYM_EXPORT(fh1_sfx_stream_close),
+    ESP_ELFSYM_EXPORT(fh1_keep_awake),
     ESP_ELFSYM_EXPORT(fh1_pad_style),
     ESP_ELFSYM_EXPORT(fh1_px_key),
     ESP_ELFSYM_EXPORT(fh1_user_look),
@@ -985,6 +995,8 @@ static const struct esp_elfsym s_sdk_syms[] = {
     ESP_ELFSYM_EXPORT(fh1_lights_blink), ESP_ELFSYM_EXPORT(fh1_lights_pattern), ESP_ELFSYM_EXPORT(fh1_lights_sequence),
     ESP_ELFSYM_EXPORT(fh1_lights_cue), ESP_ELFSYM_EXPORT(fh1_lights_cue_result), ESP_ELFSYM_EXPORT(fh1_lights_cue_cancel),
     ESP_ELFSYM_EXPORT(fh1_lights_shown),
+    // SDK 0.14: listing a folder (a player's videos)
+    ESP_ELFSYM_EXPORT(opendir), ESP_ELFSYM_EXPORT(readdir), ESP_ELFSYM_EXPORT(closedir),
     ESP_ELFSYM_END
 };
 
@@ -1014,6 +1026,7 @@ static void unload(void)
     fh1_pad_motion(false);             // what it asked of the gamepads, undone
     fh1_pad_hold_keys(false);
     lights_reset();                    // the button lights it set or timed, back to each lit while held
+    fh1_keep_awake(false);             // asleep again as usual
     fh1_net_close();                   // its network game
     s_dev_n = 0;
     sfx_shutdown();                    // the mixer reads the app's samples: stopped before they go
