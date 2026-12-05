@@ -2,6 +2,54 @@
 
 Releases of the FH1 firmware and its apps, newest first. Each is a tag (`vX.Y.Z`) on `main`.
 
+## 0.12.0 (2026-12-05)
+
+A video player; seven arcade games ported from E-OS (github.com/emir173/esp32-console, MIT) on new shared engine
+parts; the system's sounds for games' events (SDK 0.15); one filter for every stick.
+
+### Vídeos 0.1.0
+
+- **A video player** for `.fhv` files on the SD card (`videos/`): Motion JPEG pictures with 44.1 kHz sound, the
+  picture kept in step with the sound, each video resumed where its user left it.
+- `tools/fh1video.py` converts any video (through ffmpeg) and shows, plays or exports an `.fhv` on the PC.
+- The console takes uploads up to the card's free space (no 64 MB limit), puts `.fhv` files in `videos/`, and its
+  file pickers no longer filter by type (phones can pick any file).
+
+### SDK 0.14 and 0.15
+
+- **0.14:** the sound stream (`fh1_sfx_stream_*`: a long sound mixed with the effects, its played count a clock),
+  keeping the screen awake (`fh1_keep_awake`), listing folders (`opendir`, `readdir`, `closedir`).
+- **0.15:** the system's sounds for a game's events (`fh1_sound(FH1_SND_*)`: start, pause, score, level, win, lose,
+  hit, error...), short tunes in the voice of the theme in use; the system sounds' setting is now off, low or high.
+- **0.15:** `fh1_pad_stick`, the left stick before and after the firmware's filter; more maths (`fmodf`, `powf`,
+  `hypotf`...).
+
+### Sticks
+
+- **One filter** for the FH1's stick and the bridges' controllers: the centre followed while the stick rests,
+  smoothing that lets a flick through, a round dead zone, direction keys by angle with hysteresis.
+- Teste de tela 0.3.0: the stick mode (the raw trail, the centre, the steady point, the keys).
+
+### Arcade games
+
+Each keeps the original's rules, levels and numbers, drawn doubled with sharp text, on the FH1's buttons, lights
+and rumble, its records per user (`firmware/docs/arcade.md`):
+
+- **Ritmo:** four lanes on the colour buttons, three songs.
+- **Corrida 7:** a Mode 7 race against rivals; the records are lap times.
+- **Ataque Galáctico:** a space shooter, its waves, bosses and power-ups.
+- **Plataformas:** three platform levels; their map editor as `tools/editor.html`.
+- **Esquadrão Vetorial:** a wireframe 3D space battle.
+- **Defesa da Torre:** tower defense, nine maps in three lands, 45 waves.
+- **Masmorra:** a dungeon crawler, floors made anew, spells, a merchant, three bosses; each floor's start saved per
+  user.
+
+### Engine
+
+- `mode7.c` (a perspective floor), `w3d.c` (wireframe 3D), `lowres.c` (a 160 x 120 canvas shown doubled), `tone.c`
+  (buzzer notes and melodies), `arcade.c` (pause menu, end box, records per user), and one PC host for every game
+  (`engine/host`).
+
 ## 0.11.0 (2026-11-29)
 
 Rumble on the players' controllers (SDK 0.13); Táticas da Ilha's creatures never met, worn gear in the shop and
