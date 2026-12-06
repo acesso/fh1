@@ -2,6 +2,19 @@
 
 Releases of the FH1 firmware and its apps, newest first. Each is a tag (`vX.Y.Z`) on `main`.
 
+## 0.12.1 (2026-12-05)
+
+Fixes for 0.12.0 as it ran on the FH1, and the simulator's controls.
+
+- **The arcade games no longer crash** on their first sound. The package loader turned a pointer one past the end
+  of a section (the end of a loop over the games' tone cache) into 0; the firmware now maps it to that end. No
+  package changes: install the firmware.
+- **Console uploads say why** one is refused (no SD card, not enough room, a folder or a write that failed) instead
+  of "connection lost": the page checks each file before sending it, the FH1 reads off a refused body before
+  answering, and a dropped upload says how far it got.
+- **The web simulator's controls** follow the built FH1's wiring: every button on its own pin, the lights lit
+  while held, L1 and R1 (drawn past the board's edges, on Q and E), the stick the right way round.
+
 ## 0.12.0 (2026-12-05)
 
 A video player; seven arcade games ported from E-OS (github.com/emir173/esp32-console, MIT) on new shared engine
