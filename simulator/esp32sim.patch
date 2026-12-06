@@ -273,35 +273,45 @@ index d4be5617..24a52592 100644
                      // Bound each browser message to about one second of encoder motion.
 diff --git a/esp32s3/src/board/fh1.rs b/esp32s3/src/board/fh1.rs
 new file mode 100644
-index 00000000..e519b490
+index 00000000..d139b2e5
 --- /dev/null
 +++ b/esp32s3/src/board/fh1.rs
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,172 @@
 +//! The FH1 handheld (github.com/acesso/fh1, hardware/wiring.md): an ST7789 240x320 module turned to
 +//! landscape on SPI2 (SCK 12, MOSI 11, CS 38, DC 47, RST 48, backlight PWM 40); I2C0 on SDA 3 / SCL 1 with
-+//! two MCP23017 expanders (0x20: the face buttons on GPA0-5 and their LEDs on GPB0-3, low = on; 0x21:
-+//! the amplifier enable, the radio's lines, L on GPB5 and R on GPB6), an ES8311 codec (0x18) and a PCF8563
-+//! clock (0x51); I2S to the codec on BCK 16, WS 10, DOUT 14; the stick on ADC GPIO2 (X) and GPIO4 (Y); Menu
-+//! on GPIO0.
-+//! The micro-SD slot is the S3's SD host with no card in it (commands time out at once). Not modelled: the E28 radio (SPI3), the IMU, the L1 and R1 buttons.
-+//! Keys (`press` from the UI, `press NAME` in scripts): red, yellow, blue, green, start, select on MCP #1 GPA0-5, menu on GPIO0.
-+//! The stick is two ADC voltages (`adc 2 V`, `adc 4 V`; 1.65 V centred, low = left / up). `lights()` gives the
-+//! red, yellow, blue and green buttons' LEDs in their colours.
-+use esp_soc::board::BoardModel;
++//! two MCP23017 expanders, an ES8311 codec (0x18) and a PCF8563 clock (0x51); I2S to the codec on BCK 16, WS 10,
++//! DOUT 14; Menu on GPIO0; the expanders' interrupt (open-drain, mirrored) on GPIO6.
++//! MCP #1 (0x21, main board): buttons low = pressed, red GPA6, yellow GPA5, blue GPB6, green GPB3, Start GPA2,
++//! Select GPB2, Menu GPA3 (and GPIO0); their LEDs high = lit, red GPA7, yellow GPA4, blue GPB4, green GPB7; the
++//! micro-SD's card detect GPB5 (high = a card in: low here, the slot is empty).
++//! MCP #2 (0x20, second board): L1 on GPA2 and R1 on GPA0 (low = pressed), their LEDs on GPA3 and GPA1 (high = lit).
++//! The micro-SD slot is the S3's SD host with no card in it (commands time out at once). Not modelled: the E28
++//! radio (SPI3), the IMU, the charger.
++//! Keys (`press` from the UI, `press NAME` in scripts): red, yellow, blue, green, start, select, l1, r1; menu on
++//! GPIO0. The stick is two ADC voltages, as mounted (the module turned): GPIO2 the device's up/down and GPIO5
++//! left/right, 1.65 V centred, high towards up and left (`adc 2 V`, `adc 5 V`). `lights()` gives the red, yellow,
++//! blue, green, L1 and R1 buttons' LEDs in their colours.
++use esp_soc::board::{BoardEdge, BoardModel};
 +use esp_soc::devices::DcsPanel;
 +use std::sync::{Arc, Mutex};
 +
 +pub const PIN_MENU: u8 = 0;
++pub const PIN_INT: u8 = 6;
 +pub const PIN_LCD_DC: u8 = 47;
 +pub const PIN_LCD_RST: u8 = 48;
-+pub const PIN_STICK_X: u8 = 2;
-+pub const PIN_STICK_Y: u8 = 4;
++pub const PIN_STICK_UD: u8 = 2;
++pub const PIN_STICK_LR: u8 = 5;
 +pub const LCD_W: usize = 320;
 +pub const LCD_H: usize = 240;
-+/// The face buttons in MCP #1 GPA0-5 order.
-+pub const KEYS: [&str; 6] = ["red", "yellow", "blue", "green", "start", "select"];
-+/// The red, yellow, blue and green buttons' colours (their LEDs on MCP #1 GPB0-3).
-+pub const LIGHT_RGB: [[u8; 3]; 4] = [[0xe5, 0x30, 0x2c], [0xf4, 0xc2, 0x1f], [0x2f, 0x6f, 0xe8], [0x2f, 0xb3, 0x6a]];
++/// The keys behind the expanders: name, expander (0: MCP #1, 1: MCP #2), port (0: A, 1: B), bit.
++pub const KEYS: [(&str, usize, usize, u8); 8] = [
++    ("red", 0, 0, 6), ("yellow", 0, 0, 5), ("blue", 0, 1, 6), ("green", 0, 1, 3),
++    ("start", 0, 0, 2), ("select", 0, 1, 2), ("l1", 1, 0, 2), ("r1", 1, 0, 0),
++];
++/// The lights, in `lights()` order: red, yellow, blue, green, L1, R1 (expander, port, bit; high = lit).
++pub const LIGHTS: [(usize, usize, u8); 6] = [(0, 0, 7), (0, 0, 4), (0, 1, 4), (0, 1, 7), (1, 0, 3), (1, 0, 1)];
++/// Their colours: the face buttons' caps, and L1's and R1's red LEDs.
++pub const LIGHT_RGB: [[u8; 3]; 6] = [[0xe5, 0x30, 0x2c], [0xf4, 0xc2, 0x1f], [0x2f, 0x6f, 0xe8], [0x2f, 0xb3, 0x6a], [0xe5, 0x30, 0x2c], [0xe5, 0x30, 0x2c]];
 +
 +/// An MCP23017's registers (IOCON.BANK = 0: A and B interleaved) and the levels outside drives on its
 +/// pins (`inputs`: bit set = high; the firmware enables pull-ups, so an unpressed button reads high).
@@ -339,12 +349,19 @@ index 00000000..e519b490
 +/// The FH1.
 +pub struct Fh1 {
 +    pub panel: DcsPanel,
++    /// MCP #1 (0x21) and MCP #2 (0x20).
 +    pub mcp: [Arc<Mutex<Mcp23017State>>; 2],
 +    pub gpio_events: u64,
++    int_low: bool,
++    edges: Vec<BoardEdge>,
 +}
 +impl Default for Fh1 { fn default() -> Self { Self::new() } }
 +impl Fh1 {
-+    pub fn new() -> Self { Fh1 { panel: DcsPanel::st7789(), mcp: Default::default(), gpio_events: 0 } }
++    pub fn new() -> Self {
++        let fh1 = Fh1 { panel: DcsPanel::st7789(), mcp: Default::default(), gpio_events: 0, int_low: false, edges: Vec::new() };
++        fh1.mcp[0].lock().unwrap().inputs[1] &= !(1 << 5);        // the card detect: no card
++        fh1
++    }
 +
 +    /// The glass, landscape, as the firmware addresses it: logical (x, y) is the controller's column and page
 +    /// counters, mapped through MADCTL exactly as the controller wrote them. The FH1's module shows true colours
@@ -368,12 +385,16 @@ index 00000000..e519b490
 +        out
 +    }
 +
-+    /// The face buttons' LEDs (red, yellow, blue, green): on where MCP #1's GPB0-3 are outputs driven low.
-+    pub fn leds(&self) -> [bool; 4] {
-+        let s = self.mcp[0].lock().unwrap();
-+        let mut on = [false; 4];
-+        for (i, l) in on.iter_mut().enumerate() { *l = s.regs[1] & (1 << i) == 0 && s.regs[0x15] & (1 << i) == 0; }
-+        on
++    /// The lights (red, yellow, blue, green, L1, R1): on where their pin is an output latched high.
++    pub fn leds(&self) -> [bool; 6] {
++        let m = [self.mcp[0].lock().unwrap(), self.mcp[1].lock().unwrap()];
++        LIGHTS.map(|(e, port, bit)| m[e].regs[port] & (1 << bit) == 0 && m[e].regs[0x14 + port] & (1 << bit) != 0)
++    }
++
++    /// The expanders' INT (mirrored, open-drain, both on GPIO6), simplified: low while a key whose pin has its
++    /// interrupt enabled (GPINTEN, set while the FH1 rests) is held, rather than until the next read.
++    fn int_level(&self) -> bool {
++        !self.mcp.iter().any(|m| { let s = m.lock().unwrap(); (0..2).any(|p| s.regs[4 + p] & !s.inputs[p] & s.regs[p] != 0) })
 +    }
 +}
 +impl BoardModel for Fh1 {
@@ -393,20 +414,25 @@ index 00000000..e519b490
 +    fn i2c_devices(&mut self) -> Vec<(u8, u8, Box<dyn crate::i2c::I2cDevice>)> {
 +        use crate::i2c::*;
 +        vec![
-+            (0, 0x20, Box::new(Mcp23017::new(self.mcp[0].clone()))),
-+            (0, 0x21, Box::new(Mcp23017::new(self.mcp[1].clone()))),
++            (0, 0x21, Box::new(Mcp23017::new(self.mcp[0].clone()))),
++            (0, 0x20, Box::new(Mcp23017::new(self.mcp[1].clone()))),
 +            (0, 0x18, Box::new(Reg8Device::new("es8311", &[(0xfd, 0x83), (0xfe, 0x11)]))),
 +            // VL set: the clock reports its time as not set.
 +            (0, 0x51, Box::new(Reg8Device::new("pcf8563", &[(0x02, 0x80)]))),
 +        ]
 +    }
-+    fn input_levels(&self) -> Vec<(u8, bool)> { vec![(PIN_MENU, true)] }
++    fn input_levels(&self) -> Vec<(u8, bool)> { vec![(PIN_MENU, true), (PIN_INT, self.int_level())] }
++    fn take_edges(&mut self) -> Vec<BoardEdge> { std::mem::take(&mut self.edges) }
 +    fn named_pin(&self, name: &str) -> Option<u8> { match name { "menu" | "boot" => Some(PIN_MENU), _ => None } }
-+    fn has_key(&self, name: &str) -> bool { KEYS.contains(&name) }
++    fn has_key(&self, name: &str) -> bool { KEYS.iter().any(|k| k.0 == name) }
 +    fn key(&mut self, name: &str, down: bool) -> bool {
-+        let Some(bit) = KEYS.iter().position(|k| *k == name) else { return false };
-+        let mut s = self.mcp[0].lock().unwrap();
-+        if down { s.inputs[0] &= !(1 << bit); } else { s.inputs[0] |= 1 << bit; }
++        let Some(&(_, e, port, bit)) = KEYS.iter().find(|k| k.0 == name) else { return false };
++        {
++            let mut s = self.mcp[e].lock().unwrap();
++            if down { s.inputs[port] &= !(1 << bit); } else { s.inputs[port] |= 1 << bit; }
++        }
++        let low = !self.int_level();
++        if low != self.int_low { self.int_low = low; self.edges.push(BoardEdge { cycle: 0, pin: PIN_INT, level: !low }); }
 +        true
 +    }
 +    fn lights(&self) -> Vec<[u8; 3]> { self.leds().iter().zip(LIGHT_RGB).map(|(&on, rgb)| if on { rgb } else { [0; 3] }).collect() }

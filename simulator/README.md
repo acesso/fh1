@@ -5,9 +5,11 @@ firmware in the browser. The binary is the same one the FH1 board runs, on an em
 [esp32sim](https://github.com/mikroverk/esp32sim) (MIT), compiled to WebAssembly, with an `fh1` board model:
 
 - the ST7789 display on SPI2;
-- the two MCP23017 expanders: the red, yellow, blue and green buttons, Start and Select on #1's GPA0-5, their LEDs on GPB0-3, the amplifier
-  enable on #2;
-- the thumbstick on the ADC (GPIO2 and GPIO4, 1.65 V centred, low = left / up);
+- the two MCP23017 expanders, wired as `hardware/wiring.md` and `firmware/components/fh1_board/fh1.c` say: #1 (0x21)
+  the red, yellow, blue and green buttons, Start, Select and Menu, the face buttons' LEDs and the card detect (the
+  slot reads empty); #2 (0x20) L1 and R1 with their LEDs, the amplifier enable; their interrupt on GPIO6;
+- the thumbstick on the ADC, turned as mounted: GPIO2 up/down and GPIO5 left/right, 1.65 V centred, high towards
+  up and left;
 - Menu on GPIO0;
 - the I2S sound, played through Web Audio;
 - ES8311 and PCF8563 stubs;
@@ -24,7 +26,7 @@ Not modelled yet: a card in the micro-SD slot, the radio, the IMU, Wi-Fi.
 | `build-site.sh` | Assembles the site: landing page, emulator page, mask ROM, flash image, `build.json` |
 | `site/index.html` | The landing page (Portuguese and English, dark, light and auto themes), with the 3D view of the V1 build (`hardware/layout/concept-render.html`, published as `hardware-3d.html` with its own copy of three.js; without WebGL it shows the static render) |
 | `site/fh1-device.css` | The FH1's front face to scale, from the layout's millimetres (80 × 120 mm board): the landing page's toy and the simulator's device |
-| `site/play.html` | The simulator: the FH1 at twice its real size, its screen, buttons with their lights, stick and sound; 🛠 opens the details (status, speed, restart with a fresh worker, your own firmware, the UART0 console) |
+| `site/play.html` | The simulator: the FH1 at twice its real size, its screen, buttons with their lights (L1 and R1 drawn past the board's edges, as they sit on the back), stick and sound; 🛠 opens the details (status, speed, restart with a fresh worker, your own firmware, the UART0 console) |
 
 ## Building it
 

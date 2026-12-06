@@ -45,8 +45,9 @@
 
   /* ── the FH1, to scale (fh1-device.css), its antenna folded along the top ── */
   /* Twice the real size (the board is 80 mm wide; CSS mm are 96 dpi millimetres), never wider than the window */
-  .stage { --dw: min(160mm, calc(100vw - 32px)); }
-  .dev { --fold: -90deg; margin-top: calc(var(--dw) / 80 * 17); touch-action: none; user-select: none; -webkit-user-select: none; }
+  /* (with room for L1 and R1, 8.6 mm past each edge) */
+  .stage { --dw: min(160mm, calc((100vw - 32px) * 80 / 97.2)); }
+  .dev { --fold: -90deg; margin-top: calc(var(--dw) / 80 * 17); isolation: isolate; touch-action: none; user-select: none; -webkit-user-select: none; }
   .dev .act canvas { display: block; width: 100%; height: 100%; }
   .loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
              color: #9fe7b0; font-size: calc(var(--mm) * 1.9); text-align: center; padding: 0 8%; }
@@ -56,6 +57,12 @@
   .dev .key.down .cap { transform: translateY(calc(var(--mm) * .5)); box-shadow: 0 0 0 calc(var(--mm) * .5) #f2f2f2, 0 calc(var(--mm) * .2) 0 calc(var(--mm) * .5) #b9b9b9; }
   .dev .key.lit .cap { filter: saturate(1.15) brightness(1.3); box-shadow: 0 0 0 calc(var(--mm) * .5) #f2f2f2, 0 calc(var(--mm) * .7) 0 calc(var(--mm) * .5) #b9b9b9, 0 0 calc(var(--mm) * 6) calc(var(--mm) * 2) var(--c); }
   .dev .key:not(.lit) .cap { filter: saturate(.8) brightness(.85); }
+  /* L1 and R1: on the back board, pressed from behind; drawn peeking out past the board's left and right edges */
+  .dev .shoulder { --pd: 10; z-index: -1; background: #17181b; border: 0; padding: 0; cursor: pointer; border-radius: calc(var(--mm) * 2); }
+  .dev .shoulder .cap { position: absolute; inset: calc(var(--mm) * 1.6); border-radius: calc(var(--mm) * 1.2); background: #5a1414;
+    transition: transform .05s, background .08s, box-shadow .08s; }
+  .dev .shoulder.lit .cap { background: #ff4a3a; box-shadow: 0 0 calc(var(--mm) * 4) calc(var(--mm) * 1.5) #e5302c; }
+  .dev .shoulder.down .cap { transform: scale(.92); }
   .dev .tact.down::after { transform: translateY(calc(var(--mm) * .3)); box-shadow: none; }
   .pwr { position: absolute; left: calc(var(--mm) * 62); top: calc(var(--mm) * 108); width: calc(var(--mm) * 2); height: calc(var(--mm) * 2); border-radius: 50%; background: #3a1010; }
   .pwr.on { background: #3dff7a; box-shadow: 0 0 calc(var(--mm) * 2) #3dff7a; }
@@ -107,12 +114,14 @@
       <button class="c tact" data-k="select" style="--px:18.41;--py:94.29" aria-label="Select"></button><span class="silk" style="--px:18.41;--py:99.4">SELECT</span>
       <button class="c tact" data-k="start" style="--px:31.11;--py:94.29" aria-label="Start"></button><span class="silk" style="--px:31.11;--py:99.4">START</span>
       <button class="c tact small" data-k="menu" style="--px:40;--py:61.27" aria-label="Menu"></button><span class="silk" style="--px:40;--py:65.4">MENU</span>
+      <button class="c shoulder" data-k="l1" style="--px:-3.6;--py:74" aria-label="L1"><span class="cap"></span></button><span class="silk" style="--px:-3.6;--py:80.5">L1</span>
+      <button class="c shoulder" data-k="r1" style="--px:83.6;--py:74" aria-label="R1"><span class="cap"></span></button><span class="silk" style="--px:83.6;--py:80.5">R1</span>
       <span class="silk" style="--px:14;--py:108.4">FH1</span><span class="pwr" id="pwr" title="power"></span>
     </div>
   </div>
   <p class="hint">
-    <span lang="pt">Clique nos botões, arraste o direcional, ou use <kbd>↑↓←→</kbd> <kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> <kbd>Enter</kbd> <kbd>␣</kbd> <kbd>M</kbd>. 🔇 liga o som.</span>
-    <span lang="en">Click the buttons, drag the stick, or use <kbd>↑↓←→</kbd> <kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> <kbd>Enter</kbd> <kbd>␣</kbd> <kbd>M</kbd>. 🔇 turns the sound on.</span>
+    <span lang="pt">Clique nos botões, arraste o direcional, ou use <kbd>↑↓←→</kbd> <kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> <kbd>Q</kbd><kbd>E</kbd> <kbd>Enter</kbd> <kbd>␣</kbd> <kbd>M</kbd>. 🔇 liga o som.</span>
+    <span lang="en">Click the buttons, drag the stick, or use <kbd>↑↓←→</kbd> <kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> <kbd>Q</kbd><kbd>E</kbd> <kbd>Enter</kbd> <kbd>␣</kbd> <kbd>M</kbd>. 🔇 turns the sound on.</span>
   </p>
   </div>
 
@@ -139,6 +148,7 @@
       <table class="keys">
         <tr><td><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td lang="pt">thumbstick</td><td lang="en">thumbstick</td></tr>
         <tr><td><kbd>L</kbd> <kbd>K</kbd> <kbd>I</kbd> <kbd>J</kbd></td><td lang="pt">vermelho · amarelo · azul · verde</td><td lang="en">red · yellow · blue · green</td></tr>
+        <tr><td><kbd>Q</kbd> <kbd>E</kbd></td><td>L1 · R1</td></tr>
         <tr><td><kbd>Enter</kbd> <kbd>␣</kbd></td><td>Start · Select</td></tr>
         <tr><td><kbd>M</kbd> <kbd>Esc</kbd></td><td>Menu</td></tr>
       </table>
@@ -321,8 +331,8 @@
       con.push(m.data); if (con.length > 600) con.splice(0, con.length - 400);
       if (!conTimer) conTimer = setTimeout(() => { conTimer = 0; if ($('condet').open) renderCon(); }, 200);
     } else if (m.t === 'lights') {
-      const keys = ['red', 'yellow', 'blue', 'green'];
-      m.leds.forEach((rgb, i) => { const el = document.querySelector(`.key[data-k="${keys[i]}"]`); el && el.classList.toggle('lit', rgb.some((v) => v > 0)); });
+      const keys = ['red', 'yellow', 'blue', 'green', 'l1', 'r1'];   // the board model's lights() order
+      m.leds.forEach((rgb, i) => { const el = document.querySelector(`[data-k="${keys[i]}"]`); el && el.classList.toggle('lit', rgb.some((v) => v > 0)); });
     } else if (m.t === 'board') {
       centreStick();
     } else if (m.t === 'stat') {
@@ -344,15 +354,16 @@
     for (const ev of ['pointerup', 'pointercancel']) el.addEventListener(ev, () => press(el.dataset.k, false));
   });
 
-  // ── input: the stick, two ADC voltages (GPIO2 = X, GPIO4 = Y; 1.65 V centred, low = left / up) ──
+  // ── input: the stick, two ADC voltages; the module is turned as mounted: GPIO2 reads up/down and GPIO5
+  // left/right, 1.65 V centred, high towards up and left ──
   const V0 = 1.65, SPAN = 1.45;
   let sx = 0, sy = 0, sentX = null, sentY = null;
   function stick(x, y) {
     const r = Math.hypot(x, y); if (r > 1) { x /= r; y /= r; }
     sx = x; sy = y; $('cap').style.transform = `translate(${x * 22}%, ${y * 22}%)`;
-    const vx = +(V0 + x * SPAN).toFixed(2), vy = +(V0 + y * SPAN).toFixed(2);
-    if (vx !== sentX) { sentX = vx; send({ t: 'adc', pin: 2, v: vx }); }
-    if (vy !== sentY) { sentY = vy; send({ t: 'adc', pin: 4, v: vy }); }
+    const vx = +(V0 - x * SPAN).toFixed(2), vy = +(V0 - y * SPAN).toFixed(2);
+    if (vx !== sentX) { sentX = vx; send({ t: 'adc', pin: 5, v: vx }); }
+    if (vy !== sentY) { sentY = vy; send({ t: 'adc', pin: 2, v: vy }); }
   }
   function centreStick() { sentX = sentY = null; stick(0, 0); }
   const well = $('stick');
@@ -361,8 +372,9 @@
   well.addEventListener('pointermove', (e) => { if (well.hasPointerCapture(e.pointerId)) fromPointer(e); });
   for (const ev of ['pointerup', 'pointercancel']) well.addEventListener(ev, () => stick(0, 0));
 
-  // ── input: keyboard: I J K L as the face buttons' diamond (I X on top, J Y left, L A right, K B below) ──
-  const keyMap = { i: 'blue', j: 'green', l: 'red', k: 'yellow', enter: 'start', ' ': 'select', m: 'menu', escape: 'menu' };
+  // ── input: keyboard: I J K L as the face buttons' diamond (I blue on top, J green left, L red right, K yellow
+  // below), Q and E as L1 and R1 ──
+  const keyMap = { i: 'blue', j: 'green', l: 'red', k: 'yellow', q: 'l1', e: 'r1', enter: 'start', ' ': 'select', m: 'menu', escape: 'menu' };
   const dirs = { arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1], arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0] };
   const dirHeld = new Set();
   const stickFromKeys = () => { let x = 0, y = 0; for (const k of dirHeld) { x += dirs[k][0]; y += dirs[k][1]; } stick(x, y); };
