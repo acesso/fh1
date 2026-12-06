@@ -7,3 +7,5 @@ idf_component_register(
 target_compile_definitions(${COMPONENT_LIB} PRIVATE FH1_FIRMWARE)
 # Labels are fixed-size buffers: cutting long text short is intended.
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation)
+# elf_loader's relocations look addresses up through run.c's __wrap_esp_elf_map_sym (an address one past a section's end).
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_elf_map_sym")

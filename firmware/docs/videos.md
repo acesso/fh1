@@ -27,8 +27,9 @@ first 2 GB: the tool warns about bigger files (a higher `--quality` number, or a
 A source of about 480p is plenty: the FH1 shows 320 x 180 of it.
 
 Copy the `.fhv` files to the card's `videos/` folder, or send them over Wi-Fi: the web console's Upload (a
-phone's browser works) puts `.fhv` files in the card's `videos/`, as big as its free space (under 4 GB a file).
-Keep the phone's screen on meanwhile: a browser stops uploading in the background.
+phone's browser works) puts `.fhv` files in the card's `videos/` (it makes the folder), as big as its free space
+(under 4 GB a file). The page checks each file with the FH1 before sending it and shows why one is refused (no card,
+not enough room). Keep the phone's screen on meanwhile: a browser stops uploading in the background.
 
 ## Playing
 

@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <ctype.h>
 #include <stdlib.h>
+#include <errno.h>
 #include "fh1_devconsole.h"
 #include "fh1_devices.h"
 #include "fh1_input.h"
@@ -805,30 +806,41 @@ static esp_err_t coredump_handler(httpd_req_t *req)
     return e;
 }
 
+// A refusal the page can show. Returning ESP_OK lets the server read off the body still on its way (closing the
+// socket under it, a phone's browser said only "connection lost"); the page asks first (check=1), so a refused body
+// is rarely a big one.
+static esp_err_t upload_refuse(httpd_req_t *req, httpd_err_code_t err, const char *name, const char *why)
+{
+    ESP_LOGW(TAG, "upload %s refused: %s", name, why);
+    httpd_resp_send_err(req, err, why);
+    return ESP_OK;
+}
+
 // POST /upload?name=<file>.fpk&dest=sd|int with header X-FH1-Code: stores the package in /sd/packages
 // (the default, when a card is mounted) or /int/packages. A <file>.bin is firmware: /sd/firmware;
 // a game (.gb .gbc .nes .sms .gg .sg): <storage>/roms; music (.mp3 .flac .ogg .oga .wav .mod): <storage>/music;
 // a Doom WAD (.wad): <storage>/wads; a video (.fhv, the Vídeos app's): <storage>/videos. Packages, music, WADs and
 // videos may take the destination's free space (FAT32: under 4 GB a file); firmware and games up to 4 MB.
+// With check=1&size=<bytes> (no body) it only answers whether that file would be taken: "ok", or why not.
 static esp_err_t upload_handler(httpd_req_t *req)
 {
-    char code[12] = "", query[256] = "", name[96] = "", dest[8] = "sd";
+    char code[12] = "", query[256] = "", name[96] = "", dest[8] = "sd", arg[24] = "";
     httpd_req_get_hdr_value_str(req, "X-FH1-Code", code, sizeof(code));
-    if (strcmp(code, fh1_console_token()) != 0) {
-        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "code needed");
-        return ESP_FAIL;
-    }
+    if (strcmp(code, fh1_console_token()) != 0) return upload_refuse(req, HTTPD_403_FORBIDDEN, "?", "code needed");
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
         httpd_query_key_value(query, "name", name, sizeof(name)) == ESP_OK) {
         url_decode(name);     // "Pokemon%20Red.gb" -> "Pokemon Red.gb"; checked below, after decoding
     }
+    // check=1&size=N: the checks only, before the page sends a body (no file is made)
+    const bool check = httpd_query_key_value(query, "check", arg, sizeof(arg)) == ESP_OK && strcmp(arg, "1") == 0;
+    uint64_t size = req->content_len;
+    if (check && httpd_query_key_value(query, "size", arg, sizeof(arg)) == ESP_OK) size = strtoull(arg, NULL, 10);
     if (!name[0] || strchr(name, '/') || strchr(name, '\\') || strstr(name, "..") || strlen(name) < 4 || strlen(name) > 60 ||
         !(ends_with(name, ".fpk") || ends_with(name, ".bin") || ends_with(name, ".gb") || ends_with(name, ".gbc") || ends_with(name, ".nes") ||
           ends_with(name, ".sms") || ends_with(name, ".gg") || ends_with(name, ".sg") || ends_with(name, ".wad") ||
           ends_with(name, ".fhv") || is_music(name))) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                            "name must end in .fpk, .bin, .gb, .gbc, .nes, .sms, .gg, .sg, .wad, .fhv, .mp3, .flac, .ogg, .oga, .wav or .mod");
-        return ESP_FAIL;
+        return upload_refuse(req, HTTPD_400_BAD_REQUEST, name,
+                             "name must end in .fpk, .bin, .gb, .gbc, .nes, .sms, .gg, .sg, .wad, .fhv, .mp3, .flac, .ogg, .oga, .wav or .mod");
     }
     bool firmware = ends_with(name, ".bin");     // goes to /sd/firmware
     bool rom = ends_with(name, ".gb") || ends_with(name, ".gbc") || ends_with(name, ".nes") || ends_with(name, ".sms") ||
@@ -837,24 +849,16 @@ static esp_err_t upload_handler(httpd_req_t *req)
     fh1_sd_info_t si;
     fh1_sd_info(&si);
     bool to_sd = strcmp(dest, "int") != 0;
-    if (to_sd && !si.mounted) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no SD card mounted; choose internal storage");
-        return ESP_FAIL;
-    }
-    if (firmware && !to_sd) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "firmware files go to the SD card");
-        return ESP_FAIL;
-    }
+    if (to_sd && !si.mounted) return upload_refuse(req, HTTPD_400_BAD_REQUEST, name, "no SD card mounted; choose internal storage");
+    if (firmware && !to_sd) return upload_refuse(req, HTTPD_400_BAD_REQUEST, name, "firmware files go to the SD card");
     const bool music = is_music(name);           // <storage>/music (a long FLAC)
     const size_t len = strlen(name);
     const bool package = len > 4 && strcmp(name + len - 4, ".fpk") == 0;   // asset packages are large too
     const bool wad = ends_with(name, ".wad");    // <storage>/wads (Freedoom's is 28 MB)
     const bool video = ends_with(name, ".fhv");  // <storage>/videos (an hour is about 1.1 GB)
     const bool big = music || package || wad || video;
-    if (!big && req->content_len > 4 * 1024 * 1024) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "too big (4 MB max)");
-        return ESP_FAIL;
-    }
+    if (!big && size > 4 * 1024 * 1024) return upload_refuse(req, HTTPD_400_BAD_REQUEST, name, "too big (4 MB max)");
+    if (size >= 4ull << 30) return upload_refuse(req, HTTPD_400_BAD_REQUEST, name, "too big (a FAT32 file stays under 4 GB)");
     char path[128];
     const char *dir = firmware ? FH1_SD_PATH "/firmware"
                     : rom ? (to_sd ? FH1_SD_PATH "/roms" : FH1_INT_PATH "/roms")
@@ -862,10 +866,9 @@ static esp_err_t upload_handler(httpd_req_t *req)
                     : wad ? (to_sd ? FH1_SD_PATH "/wads" : FH1_INT_PATH "/wads")
                     : video ? (to_sd ? FH1_SD_PATH "/videos" : FH1_INT_PATH "/videos")
                     : to_sd ? FH1_SD_PACKAGES : FH1_INT_PACKAGES;
-    fh1_mkdirs(dir);
     snprintf(path, sizeof(path), "%s/%s", dir, name);
     // The room it needs (a file it replaces counts as free), 1 MB kept spare. content_len is 32-bit: a body of 4 GB
-    // or more cannot be told apart, but FAT32 takes none such (the page refuses them).
+    // or more cannot be told apart, but FAT32 takes none such (the check refuses them).
     uint64_t room = 0;
     if (to_sd) room = si.free;
     else {
@@ -874,16 +877,25 @@ static esp_err_t upload_handler(httpd_req_t *req)
     }
     struct stat old;
     if (stat(path, &old) == 0) room += (uint64_t)old.st_size;
-    if (big && (uint64_t)req->content_len + 1024 * 1024 > room) {
+    if (big && size + 1024 * 1024 > room) {
         char msg[64];
         snprintf(msg, sizeof(msg), "not enough room (%u MB free)", (unsigned)(room >> 20));
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, msg);
-        return ESP_FAIL;
+        return upload_refuse(req, HTTPD_400_BAD_REQUEST, name, msg);
+    }
+    if (check) {
+        httpd_resp_sendstr(req, "ok");
+        return ESP_OK;
+    }
+    if (fh1_mkdirs(dir) != ESP_OK) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "cannot make the folder %s", dir);
+        return upload_refuse(req, HTTPD_500_INTERNAL_SERVER_ERROR, name, msg);
     }
     const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) {
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "cannot write");
-        return ESP_FAIL;
+        char msg[192];
+        snprintf(msg, sizeof(msg), "cannot write %s (errno %d)", path, errno);
+        return upload_refuse(req, HTTPD_500_INTERNAL_SERVER_ERROR, name, msg);
     }
     // Whole 4 KB blocks from one DMA-capable buffer: the storage driver writes straight from it. (Written from
     // PSRAM, or in pieces through stdio, it took a 3.5 KB bounce buffer of internal RAM for each write, while
@@ -891,7 +903,8 @@ static esp_err_t upload_handler(httpd_req_t *req)
     char *buf = heap_caps_malloc(4096, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (!buf) buf = malloc(4096);
     size_t left = req->content_len;
-    bool ok = buf != NULL;
+    bool ok = buf != NULL, lost = false;
+    int werr = buf ? 0 : ENOMEM;
     fh1_transfer_report(FH1_XFER_UPLOAD, FH1_XFER_RUNNING, name, 0, req->content_len);
     while (ok && left > 0) {
         int fill = 0;
@@ -899,20 +912,26 @@ static esp_err_t upload_handler(httpd_req_t *req)
         while (ok && fill < want) {
             const int n = httpd_req_recv(req, buf + fill, want - fill);
             if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
-            if (n <= 0) ok = false;
+            if (n <= 0) ok = false, lost = true;
             else fill += n;
         }
-        if (ok && write(fd, buf, fill) != fill) ok = false;
+        if (ok && write(fd, buf, fill) != fill) ok = false, werr = errno;
         left -= fill;
         if (ok) fh1_transfer_report(FH1_XFER_UPLOAD, FH1_XFER_RUNNING, name, req->content_len - left, req->content_len);
     }
     heap_caps_free(buf);
-    if (close(fd) != 0) ok = false;
+    if (close(fd) != 0 && ok) ok = false, werr = errno;
     fh1_transfer_report(FH1_XFER_UPLOAD, ok ? FH1_XFER_DONE : FH1_XFER_FAILED, name, 1, 1);
     if (!ok) {
         unlink(path);
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "upload failed");
-        return ESP_FAIL;
+        if (lost) {                                  // the page went away: no one to tell
+            ESP_LOGW(TAG, "upload %s: the connection dropped after %u of %u bytes", name,
+                     (unsigned)(req->content_len - left), (unsigned)req->content_len);
+            return ESP_FAIL;
+        }
+        char msg[192];
+        snprintf(msg, sizeof(msg), "could not write %s after %u bytes (errno %d)", path, (unsigned)(req->content_len - left), werr);
+        return upload_refuse(req, HTTPD_500_INTERNAL_SERVER_ERROR, name, msg);
     }
     ESP_LOGI(TAG, "uploaded: %s (%u bytes)", path, (unsigned)req->content_len);
     if (!to_sd) fh1_int_info_changed();

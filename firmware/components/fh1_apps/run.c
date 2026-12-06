@@ -1031,6 +1031,21 @@ static bool screen_stopped(void)
     return false;
 }
 
+// elf_loader 2.1.0 maps a link address to a loaded section only when it lies inside one. A pointer one past a
+// section's end (a loop's end, &table[N] for a table that ends .bss) is stored as an R_XTENSA_RELATIVE word and
+// became 0: the loop ran on past the table, off the end of PSRAM (v0.12.0, the arcade games' first sound). Linked
+// with --wrap (CMakeLists.txt), the relocation's lookup lands here: such an address maps to its section's end.
+uintptr_t __real_esp_elf_map_sym(esp_elf_t *elf, uintptr_t sym);
+uintptr_t __wrap_esp_elf_map_sym(esp_elf_t *elf, uintptr_t sym)
+{
+    const uintptr_t a = __real_esp_elf_map_sym(elf, sym);
+    if (a || !elf) return a;
+    for (int i = 0; i < ELF_SECS; i++)
+        if (elf->sec[i].addr && elf->sec[i].size && sym == elf->sec[i].v_addr + elf->sec[i].size)
+            return elf->sec[i].addr + elf->sec[i].size;
+    return 0;
+}
+
 static void unload(void)
 {
     if (!s_app.loaded || !screen_stopped()) return;

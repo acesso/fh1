@@ -197,14 +197,25 @@ document.addEventListener('click', e => {
 });
 $('intfmt').onclick = () => { if (confirm('Format the internal storage? Installed apps, their data and staged packages are erased.')) send({ t: 'app', op: 'int_format' }); };
 // Uploads, one file after another (the device writes one at a time), each with its progress; a line per file.
+// Each is checked first (check=1: its name, the storage, the room), so a refusal shows before its body is sent.
+function upload_check(f, dest) {
+  return fetch(`/upload?check=1&size=${f.size}&name=${encodeURIComponent(f.name)}&dest=${dest}`,
+               { method: 'POST', headers: { 'X-FH1-Code': code } })
+    .then(async r => ({ ok: r.ok, text: await r.text() }), () => ({ ok: false, text: 'no answer from the FH1' }));
+}
 function upload_one(f, dest) {
   return new Promise(done => {
     const x = new XMLHttpRequest();
+    let pct = 0;
     x.open('POST', `/upload?name=${encodeURIComponent(f.name)}&dest=${dest}`);
     x.setRequestHeader('X-FH1-Code', code);
-    x.upload.onprogress = e => { if (e.lengthComputable) $('upprog').textContent = `${f.name}: ${Math.round(100 * e.loaded / e.total)}%`; };
+    x.upload.onprogress = e => {
+      if (!e.lengthComputable) return;
+      pct = Math.round(100 * e.loaded / e.total);
+      $('upprog').textContent = `${f.name}: ${pct}%`;
+    };
     x.onload = () => done({ ok: x.status === 200, text: x.responseText });
-    x.onerror = () => done({ ok: false, text: 'connection lost' });
+    x.onerror = () => done({ ok: false, text: `connection lost at ${pct}%` });
     x.send(f);
   });
 }
@@ -226,7 +237,8 @@ async function upload_files(files) {
     if (f.size >= 4294967296) { li.textContent = `${f.name}: too big (a FAT32 file stays under 4 GB)`; continue; }
     li.textContent = `${f.name}: uploading…`;
     say(`uploading ${i + 1} of ${files.length}…`);
-    const r = await upload_one(f, dest);
+    const c = await upload_check(f, dest);
+    const r = c.ok ? await upload_one(f, dest) : c;
     li.textContent = `${f.name}: ${r.ok ? r.text : 'failed: ' + r.text}`;
     if (r.ok) ok++;
   }

@@ -227,6 +227,9 @@ the tasks are read. `tools/fh1dev.py` drives the console from the PC (keys, scre
   closes one that went away: an open socket keeps its unsent data in internal RAM until TCP gives up.
 - **Uploads** are received into one 4 KB DMA-capable buffer and written with `write()` in whole blocks: the SD
   driver writes straight from it (from PSRAM or through stdio it needed a 3.5 KB internal bounce buffer per write).
+  The page asks first (`/upload?check=1&size=N`: the name, the storage, the room), then sends the body; a refusal
+  is answered after the server reads off the body still coming (closing the socket under it, a browser saw only
+  "connection lost").
 - **Dev ops for memory and data:** `heap` (internal RAM free, largest block, lowest ever, and the allocations that
   failed: counted, the last four kept; `heap reset` counts again), `data_list` (an app's files per user),
   `data_copy` (an app's data from one user to another, the target's kept in a `.bak` folder).
